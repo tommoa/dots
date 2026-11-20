@@ -22,4 +22,9 @@
     package = pkgs.opencode2;
     disablePythonFormatters = true;
   };
+
+  # Homes are NFS-shared, so AI tool state lives on each server's local /user
+  # volume. Pi has no local-state support yet.
+  my.aiTools.localStateRoot = "/user";
+  my.pi.enable = false;
 }
