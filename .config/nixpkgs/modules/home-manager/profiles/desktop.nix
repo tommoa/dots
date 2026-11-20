@@ -73,7 +73,8 @@ in {
       # Always close ghostty when the last thing is closed.
       confirm-close-surface = false;
 
-      keybind = [
+      # On macOS, skhd handles Left Command + Return.
+      keybind = lib.mkIf pkgs.stdenv.isLinux [
         "global:super+enter=new_window"
       ];
     };

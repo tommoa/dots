@@ -95,5 +95,9 @@ lctrl + lalt - p : yabai -m window --toggle sticky;\
 # lcmd + lalt - '='
 lcmd + lalt - 0x18 : yabai -m space --balance
 
-lcmd - return -> : open -a ~/Applications/Home\ Manager\ Apps/Ghostty.app --args --quit-after-last-window-closed=true
+lcmd - return : if /usr/bin/pgrep -qx ghostty; then \
+                    /usr/bin/osascript -e 'tell application id "com.mitchellh.ghostty" to activate window (new window)'; \
+                else \
+                    /usr/bin/open -a "$HOME/Applications/Home Manager Apps/Ghostty.app" --args --quit-after-last-window-closed=true; \
+                fi
 lcmd + shift - return -> : open -a ~/Applications/Home\ Manager\ Apps/OpenCode.app
