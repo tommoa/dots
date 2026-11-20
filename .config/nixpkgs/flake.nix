@@ -319,27 +319,8 @@
         username = "toma";
         homeDirectory = "/home/toma";
         system = "x86_64-linux";
-        # c/cpp not allowed as they would shadow the work tools.
-        # Server only gets work AI keys, no deploy keys.
-        profiles = [
-          "base"
-          "development/ai-tools"
-          "development/javascript"
-          "development/lua"
-          "development/nix"
-          "development/python"
-          "secrets/ai-work"
-          "ssh"
-        ];
-        extraModules = [
-          {
-            my.opencode = {
-              enable = true;
-              package = inputs.llm-agents.packages.x86_64-linux.opencode2;
-              disablePythonFormatters = true;
-            };
-          }
-        ];
+        profiles = [];
+        extraModules = [./hosts/toma-server.nix];
       };
 
       "tommoa@server" = mkHomeConfig {

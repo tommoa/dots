@@ -1,0 +1,25 @@
+# Home Manager settings shared by the toma-* work servers.
+{
+  config,
+  pkgs,
+  ...
+}: {
+  # The full development profile adds C/C++ tools that would shadow work tools.
+  imports = map (profile: ../modules/home-manager/profiles/${profile}.nix) [
+    "base"
+    "development/ai-tools"
+    "development/javascript"
+    "development/lua"
+    "development/nix"
+    "development/python"
+    # Work AI keys only, never deploy keys.
+    "secrets/ai-work"
+    "ssh"
+  ];
+
+  my.opencode = {
+    enable = true;
+    package = pkgs.opencode2;
+    disablePythonFormatters = true;
+  };
+}
