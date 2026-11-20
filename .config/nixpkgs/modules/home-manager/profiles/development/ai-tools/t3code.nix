@@ -43,6 +43,42 @@
     instanceId = "codex";
     model = defaultModel;
   };
+
+  # Corporate proxy IDs are absent from Codex's built-in catalog, and T3
+  # silently substitutes its default for an unlisted model. Register every
+  # corporate model selected by a global or project setting.
+  corporateCodexModels = let
+    settings = config.programs.t3code.userSettings;
+
+    scopes = [settings] ++ builtins.attrValues (settings.projectSettingsOverrides or {});
+
+    selections = lib.concatMap (role: lib.catAttrs role scopes) [
+      "defaultModelSelection"
+      "textGenerationModelSelection"
+      "sourceControlWriterModelSelection"
+      "reviewGuideModelSelection"
+      "speechPostProcessingModelSelection"
+    ];
+
+    isCorporateCodex = selection:
+      (selection.instanceId or null) == "codex" && lib.hasPrefix "ai-proxy/" selection.model;
+
+    corporateSelections = lib.filter isCorporateCodex selections;
+  in
+    lib.unique (lib.catAttrs "model" corporateSelections);
+
+  reasoningEffortDescriptor = {
+    id = "reasoningEffort";
+    label = "Reasoning";
+    type = "select";
+
+    options = map (effort: {
+      id = effort;
+      label = effort;
+      isDefault = effort == reasoningEffort;
+    }) (lib.unique ["low" "medium" "high" "xhigh" reasoningEffort]);
+  };
+
   # Home Manager replaces arrays. Merge these by identity before its settings
   # activation so unrelated model options and custom models are retained.
   modelSettingsValue =
@@ -61,25 +97,13 @@
           ];
         };
     }
-    # Corporate proxy IDs are absent from Codex's built-in model catalog.
-    // lib.optionalAttrs (lib.hasPrefix "ai-proxy/" defaultModel) {
-      customModels = [
-        {
-          slug = defaultModel;
-          capabilities.optionDescriptors = [
-            {
-              id = "reasoningEffort";
-              label = "Reasoning";
-              type = "select";
-              options = map (effort: {
-                id = effort;
-                label = effort;
-                isDefault = effort == reasoningEffort;
-              }) (lib.unique ["low" "medium" "high" "xhigh" reasoningEffort]);
-            }
-          ];
-        }
-      ];
+    // lib.optionalAttrs (corporateCodexModels != []) {
+      customModels =
+        map (slug: {
+          inherit slug;
+          capabilities.optionDescriptors = [reasoningEffortDescriptor];
+        })
+        corporateCodexModels;
     };
   modelSettings = pkgs.writeText "t3code-model-settings.json" (builtins.toJSON modelSettingsValue);
   themeDefinition = {

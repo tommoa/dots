@@ -339,11 +339,7 @@
     # System configurations
     darwinConfigurations."apollo" = mkDarwinConfig {
       hostConfig = ./hosts/apollo.nix;
-      homeConfig =
-        workHomeConfig
-        // {
-          profiles = workHomeConfig.profiles ++ ["development/cli-proxy-api/personal"];
-        };
+      homeConfig = workHomeConfig;
     };
 
     nixosConfigurations."james" = mkNixosConfig {

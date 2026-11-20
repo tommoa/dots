@@ -12,4 +12,35 @@
     home = "/Users/toma";
     shell = pkgs.zsh;
   };
+
+  home-manager.users.toma = {config, ...}: let
+    defaults = config.my.modelSelection.defaults;
+    personalModel = defaults.personal.subagentModel;
+    workModel = "ai-proxy/${defaults.work.subagentModel}";
+    # T3 project ID for /Users/toma/docs/mm, obtained from its project list.
+    # Re-check this binding if the project is re-added or T3 state is migrated.
+    mmProjectId = "1db5574f-e379-4e68-8020-b56fbd2c30c3";
+    # Lightweight text uses the API route; review guides need a coding agent
+    # to inspect the checkout. Both roles follow the same model per project.
+    selectionsFor = model: {
+      textGenerationModelSelection = {
+        instanceId = "cli-proxy-titles";
+        inherit model;
+      };
+      reviewGuideModelSelection = {
+        instanceId = "codex";
+        inherit model;
+      };
+    };
+  in {
+    imports = map (profile: ../modules/home-manager/profiles/${profile}.nix) [
+      "development/cli-proxy-api/personal"
+    ];
+
+    programs.t3code.userSettings =
+      selectionsFor personalModel
+      // {
+        projectSettingsOverrides.${mmProjectId} = selectionsFor workModel;
+      };
+  };
 }

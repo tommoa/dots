@@ -129,6 +129,14 @@ in {
       managementKey = "local";
       enabled = true;
     };
+    # T3 surfaces a selected generator's API errors, but silently falls back
+    # to the default agent if the generator is disabled or removed.
+    programs.t3code.userSettings.textGenerators.cli-proxy-titles = {
+      kind = "openaiCompatible";
+      label = "Local CLIProxyAPI";
+      baseUrl = "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v1";
+      enabled = true;
+    };
     # The same local provider serves subscription and corporate models;
     # work defaults must select the corporate upstream explicitly.
     my.codex = lib.mkIf (config.my.modelSelection.profile == "work" && config.my.aiProxy.enable) {

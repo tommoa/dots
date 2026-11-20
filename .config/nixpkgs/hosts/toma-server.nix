@@ -27,4 +27,16 @@
   # volume. Pi has no local-state support yet.
   my.aiTools.localStateRoot = "/user";
   my.pi.enable = false;
+
+  # Without CLIProxyAPI here, text generation uses a low-effort native Codex agent.
+  programs.t3code.userSettings.textGenerationModelSelection = {
+    instanceId = "codex";
+    model = config.my.codex.subagentModel;
+    options = [
+      {
+        id = "reasoningEffort";
+        value = "low";
+      }
+    ];
+  };
 }
