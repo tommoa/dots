@@ -37,6 +37,16 @@
       packages = [];
     };
 
+    home-manager.users.tommoa = {
+      # Automatic login needs a separate secret to unlock the keyring.
+      imports = map (profile: ../modules/home-manager/profiles/${profile}.nix) [
+        "secrets/keyring-unlock"
+      ];
+
+      # This sensor path is specific to James's hardware.
+      programs.waybar.settings.mainBar.temperature."hwmon-path-abs" = "/sys/devices/pci0000:00/0000:00:18.3/hwmon";
+    };
+
     services.greetd.settings.initial_session = {
       user = "tommoa";
       command = "uwsm start hyprland.desktop";

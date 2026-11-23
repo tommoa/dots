@@ -327,12 +327,8 @@
         username = "tommoa";
         homeDirectory = "/home/tommoa";
         system = "x86_64-linux";
-        profiles = [
-          "base"
-          "development"
-          "server"
-          "ssh"
-        ];
+        profiles = [];
+        extraModules = [./hosts/tommoa-server.nix];
       };
     };
 
@@ -344,40 +340,12 @@
 
     nixosConfigurations."james" = mkNixosConfig {
       hostConfig = ./hosts/james.nix;
-      homeConfig =
-        personalHomeConfig
-        // {
-          # Automatic login needs a separate secret to unlock the keyring.
-          profiles = personalHomeConfig.profiles ++ ["secrets/keyring-unlock"];
-          extraModules = [
-            {
-              # James runs T3 as a background service; the desktop pairs with it.
-              my.t3code.desktopLocalEnvironmentEnabled = false;
-
-              # This sensor path is specific to James's hardware.
-              programs.waybar.settings.mainBar.temperature."hwmon-path-abs" = "/sys/devices/pci0000:00/0000:00:18.3/hwmon";
-            }
-          ];
-        };
+      homeConfig = personalHomeConfig;
     };
 
     nixosConfigurations."peter" = mkNixosConfig {
       hostConfig = ./hosts/peter.nix;
-      homeConfig =
-        personalHomeConfig
-        // {
-          extraModules = [
-            {
-              # Select the AMD CPU sensor on Peter's hardware.
-              programs.waybar.settings.mainBar.temperature."hwmon-path-abs" = "/sys/devices/pci0000:00/0000:00:18.3/hwmon";
-              my.walker.devices.brightness.enable = true;
-              my.waybar = {
-                battery.enable = true;
-                powerProfiles.enable = true;
-              };
-            }
-          ];
-        };
+      homeConfig = personalHomeConfig;
     };
 
     # Formatter for `nix fmt`
