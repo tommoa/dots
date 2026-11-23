@@ -44,6 +44,31 @@
     model = defaultModel;
   };
 
+  t3Home =
+    if localStateEnabled
+    then localHome
+    else "${config.home.homeDirectory}/.t3";
+  serviceLogDir = "${t3Home}/userdata/logs";
+  # Services don't inherit login shell startup, so expose the same tool
+  # directories a login shell would for provider CLIs and their helpers.
+  servicePath = lib.concatStringsSep ":" (
+    lib.optional pkgs.stdenv.isLinux "/run/wrappers/bin"
+    ++ [
+      "${config.home.homeDirectory}/.local/bin"
+      "${config.home.homeDirectory}/bin"
+      "${config.home.profileDirectory}/bin"
+      "/run/current-system/sw/bin"
+      "/nix/var/nix/profiles/default/bin"
+      "/usr/local/bin"
+      "/usr/bin"
+      "/bin"
+      "/usr/sbin"
+      "/sbin"
+    ]
+    ++ lib.optional pkgs.stdenv.isDarwin "/opt/homebrew/bin"
+  );
+  serviceExe = lib.getExe' config.programs.t3code.package "t3";
+
   # Corporate proxy IDs are absent from Codex's built-in catalog, and T3
   # silently substitutes its default for an unlisted model. Register every
   # corporate model selected by a global or project setting.
@@ -83,9 +108,9 @@
   # activation so unrelated model options and custom models are retained.
   modelSettingsValue =
     {
-      desktopSettings = lib.optionalAttrs (config.my.t3code.desktopLocalEnvironmentEnabled != null) {
-        localEnvironmentEnabled = config.my.t3code.desktopLocalEnvironmentEnabled;
-      };
+      # The Nix-managed service owns the T3 home, so the desktop must not start
+      # a competing server. Pair the desktop with the service once outside Nix.
+      desktopSettings.localEnvironmentEnabled = false;
       defaultModelSelection =
         defaultModelSelection
         // {
@@ -141,16 +166,6 @@
     theme = themeDefinition;
   });
 in {
-  options.my.t3code.desktopLocalEnvironmentEnabled = lib.mkOption {
-    type = lib.types.nullOr lib.types.bool;
-    default = null;
-    description = ''
-      Whether the T3 desktop app starts its own local server. Null leaves the
-      desktop preference unmanaged. Set false to use an independently running
-      server, which must be paired with the desktop once outside Nix.
-    '';
-  };
-
   config = {
     my.aiTools.localStatePaths = lib.mkIf (localStateEnabled && config.programs.t3code.enable) {
       "${config.home.homeDirectory}/.t3" = localHome;
@@ -232,5 +247,68 @@ in {
       run install -m 644 ${theme} "$theme_dir/.one-dark.json.tmp"
       run mv -f "$theme_dir/.one-dark.json.tmp" "$theme_dir/one-dark.json"
     '');
+
+    # Run the server from the Nix store so it tracks the installed package.
+    # T3's own service runs a copy under ~/.t3/runtime that only `t3 update`
+    # replaces, and it would compete for the T3 home and port.
+    launchd.agents.t3code-server = lib.mkIf (pkgs.stdenv.isDarwin && config.programs.t3code.enable) {
+      enable = true;
+      config = {
+        ProgramArguments = [serviceExe "serve"];
+        EnvironmentVariables = {
+          PATH = servicePath;
+          T3CODE_HOME = t3Home;
+          T3CODE_TELEMETRY_ENABLED = "false";
+        };
+        WorkingDirectory = config.home.homeDirectory;
+        RunAtLoad = true;
+        KeepAlive = true;
+        # The server exits while another server owns the T3 home; retry until it is released.
+        ThrottleInterval = 10;
+        ExitTimeOut = 90;
+        ProcessType = "Interactive";
+        StandardOutPath = "${serviceLogDir}/server-service.log";
+        StandardErrorPath = "${serviceLogDir}/server-service.log";
+      };
+    };
+
+    systemd.user.services.t3code-server = lib.mkIf (pkgs.stdenv.isLinux && config.programs.t3code.enable) {
+      Unit.Description = "T3 Code server";
+      Service = {
+        ExecStart = "${serviceExe} serve";
+        Environment = [
+          "PATH=${servicePath}"
+          "T3CODE_HOME=${t3Home}"
+          "T3CODE_TELEMETRY_ENABLED=false"
+        ];
+        WorkingDirectory = "%h";
+        Restart = "on-failure";
+        # The server exits while another server owns the T3 home; retry until it is released.
+        RestartSec = "10s";
+        TimeoutStopSec = "90s";
+      };
+      Install.WantedBy = ["default.target"];
+    };
+
+    home.activation.t3codeRetireSelfInstalledService = lib.mkIf config.programs.t3code.enable (
+      if pkgs.stdenv.isDarwin
+      then
+        lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
+          legacy="$HOME/Library/LaunchAgents/com.t3tools.t3code.service.plist"
+          if [ -e "$legacy" ]; then
+            run /bin/launchctl bootout "gui/$(id -u)/com.t3tools.t3code.service" || true
+            run rm -f "$legacy"
+          fi
+          run mkdir -p ${lib.escapeShellArg serviceLogDir}
+        ''
+      else
+        lib.hm.dag.entryBetween ["reloadSystemd"] ["linkGeneration"] ''
+          legacy=${lib.escapeShellArg "${config.xdg.configHome}/systemd/user/t3code.service"}
+          if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
+            run ${pkgs.systemd}/bin/systemctl --user disable --now t3code.service || true
+            run rm -f "$legacy"
+          fi
+        ''
+    );
   };
 }
