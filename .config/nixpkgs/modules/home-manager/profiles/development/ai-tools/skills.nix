@@ -202,7 +202,7 @@ in {
       }
     ];
     programs.opencode.skills = skillSourcesByHarness.opencode;
-    programs.codex.skills = builtins.removeAttrs skillSourcesByHarness.codex (builtins.attrNames explicitSkills);
+    programs.codex.skills = removeAttrs skillSourcesByHarness.codex (builtins.attrNames explicitSkills);
     xdg.configFile."opencode/AGENTS.md".source = ../context.md;
   };
 }
