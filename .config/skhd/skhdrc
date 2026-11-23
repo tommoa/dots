@@ -100,4 +100,4 @@ lcmd - return : if /usr/bin/pgrep -qx ghostty; then \
                 else \
                     /usr/bin/open -a "$HOME/Applications/Home Manager Apps/Ghostty.app" --args --quit-after-last-window-closed=true; \
                 fi
-lcmd + shift - return -> : open -a ~/Applications/Home\ Manager\ Apps/OpenCode.app
+lcmd + shift - return -> : open -a ~/Applications/Home\ Manager\ Apps/T3\ Code\ \(Beta\).app
