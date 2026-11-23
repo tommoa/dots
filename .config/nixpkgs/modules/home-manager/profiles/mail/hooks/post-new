@@ -27,7 +27,8 @@ end run' "$@"
 
 case $(uname -s) in
     Darwin)
-        notification=notify_send
+        # Temporarily skip AppleScript notifications: slow TCC checks freeze input.
+        notification=true
         ;;
     Linux)
         notification="notify-send"
