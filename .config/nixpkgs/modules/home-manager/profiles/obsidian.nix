@@ -22,6 +22,7 @@
     "Extras/site/result"
     "Outputs/site/result"
     "Outputs/site/target"
+    "Outputs/Church/Lectionary"
   ];
   # Desktop Sync must be disconnected locally when headless Sync owns the vault.
   syncConfigs = [
