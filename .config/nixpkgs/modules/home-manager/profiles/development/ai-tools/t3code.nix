@@ -73,6 +73,12 @@
     ++ lib.optional pkgs.stdenv.isDarwin "/opt/homebrew/bin"
   );
   serviceExe = lib.getExe' config.programs.t3code.package "t3";
+  serviceEnvironment = {
+    PATH = servicePath;
+    T3CODE_HOME = t3Home;
+    T3CODE_TELEMETRY_ENABLED = "false";
+    T3CODE_TRACE_MAX_FILES = "3";
+  };
 
   # Corporate proxy IDs are absent from Codex's built-in catalog, and T3
   # silently substitutes its default for an unlisted model. Register every
@@ -260,11 +266,7 @@ in {
       enable = true;
       config = {
         ProgramArguments = [serviceExe "serve"];
-        EnvironmentVariables = {
-          PATH = servicePath;
-          T3CODE_HOME = t3Home;
-          T3CODE_TELEMETRY_ENABLED = "false";
-        };
+        EnvironmentVariables = serviceEnvironment;
         WorkingDirectory = config.home.homeDirectory;
         RunAtLoad = true;
         KeepAlive = true;
@@ -281,11 +283,7 @@ in {
       Unit.Description = "T3 Code server";
       Service = {
         ExecStart = "${serviceExe} serve";
-        Environment = [
-          "PATH=${servicePath}"
-          "T3CODE_HOME=${t3Home}"
-          "T3CODE_TELEMETRY_ENABLED=false"
-        ];
+        Environment = lib.mapAttrsToList (name: value: "${name}=${value}") serviceEnvironment;
         WorkingDirectory = "%h";
         Restart = "on-failure";
         # The server exits while another server owns the T3 home; retry until it is released.
@@ -295,25 +293,16 @@ in {
       Install.WantedBy = ["default.target"];
     };
 
-    home.activation.t3codeRetireSelfInstalledService = lib.mkIf config.programs.t3code.enable (
-      if pkgs.stdenv.isDarwin
-      then
-        lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
-          legacy="$HOME/Library/LaunchAgents/com.t3tools.t3code.service.plist"
-          if [ -e "$legacy" ]; then
-            run /bin/launchctl bootout "gui/$(id -u)/com.t3tools.t3code.service" || true
-            run rm -f "$legacy"
-          fi
-          run mkdir -p ${lib.escapeShellArg serviceLogDir}
-        ''
-      else
-        lib.hm.dag.entryBetween ["reloadSystemd"] ["linkGeneration"] ''
-          legacy=${lib.escapeShellArg "${config.xdg.configHome}/systemd/user/t3code.service"}
-          if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
-            run ${pkgs.systemd}/bin/systemctl --user disable --now t3code.service || true
-            run rm -f "$legacy"
-          fi
-        ''
-    );
+    home.activation.t3codePrepareLogDirectory = lib.mkIf (pkgs.stdenv.isDarwin && config.programs.t3code.enable) (lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
+      run mkdir -p ${lib.escapeShellArg serviceLogDir}
+    '');
+
+    home.activation.t3codeRetireSelfInstalledService = lib.mkIf (pkgs.stdenv.isLinux && config.programs.t3code.enable) (lib.hm.dag.entryBetween ["reloadSystemd"] ["linkGeneration"] ''
+      legacy=${lib.escapeShellArg "${config.xdg.configHome}/systemd/user/t3code.service"}
+      if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
+        run ${pkgs.systemd}/bin/systemctl --user disable --now t3code.service || true
+        run rm -f "$legacy"
+      fi
+    '');
   };
 }
