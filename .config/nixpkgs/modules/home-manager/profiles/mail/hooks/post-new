@@ -1,5 +1,9 @@
 #!/bin/sh
 
+# Keep the new tag if classification fails, so the next pre-new cannot
+# copy or prune messages whose folder-derived tags are still incomplete.
+set -e
+
 # NOTMUCH_CONFIG is set by notmuch when running hooks
 if [ -z "${NOTMUCH_CONFIG}" ]; then
     echo "Error: NOTMUCH_CONFIG is not set. This hook must be run via notmuch." >&2
@@ -94,11 +98,12 @@ notmuch tag +sent -unread -- folder:"\"${sent}\"" and not tag:sent
 
 # A maildir filename ending in T means that a client has marked the message
 # deleted. Move it to the configured trash folder instead of removing it.
+inbox_files=$(notmuch search --output=files tag:inbox)
 while IFS= read -r file && [ -n "${file}" ];
 do
     move_to_folder "${file}" "${trash}"
 done <<eof
-$(notmuch search --output=files tag:inbox | grep 'T$' || true)
+$(printf '%s\n' "${inbox_files}" | grep 'T$' || true)
 eof
 # If its already been archived, mark it as such
 notmuch tag +archive -inbox -- folder:"\"${archive}\"" and not "${inbox_query}" and not tag:archive and not tag:draft
@@ -127,11 +132,12 @@ ensure_tag_in_folder "archive" "${archive}"
 # As such, when we see such emails, we need to make sure they are
 # properly deleted.
 # These emails will be retagged below
+deleted_files=$(notmuch search --output=files tag:deleted and not folder:"\"${trash}\"")
 while IFS= read -r file && [ -n "${file}" ];
 do
     move_to_folder "${file}" "${trash}"
 done <<eof
-$(notmuch search --output=files tag:deleted and not folder:"\"${trash}\"")
+${deleted_files}
 eof
 
 # Retag things that have been deleted
@@ -140,6 +146,9 @@ notmuch tag -archive -inbox -- tag:deleted and "(tag:archive or tag:inbox $(prin
 [ -x "${dir}/.notmuch/hooks/${mbdir}.post-new" ] &&
     . "${dir}/.notmuch/hooks/${mbdir}.post-new"
 
+# A final scan can discover files that arrived during classification. Leave
+# those tagged new for the next pass rather than clearing their marker too.
+notmuch tag -new -- tag:new
 notmuch new --no-hooks
 
 count=$(notmuch count tag:unread)

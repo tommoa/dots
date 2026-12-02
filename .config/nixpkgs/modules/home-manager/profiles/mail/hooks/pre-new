@@ -48,7 +48,9 @@ tag_to_folder() {
     # Usage: tag_to_folder "tag" "folder"
     tag="$1"
     folder="$2"
-    query="tag:${tag}"
+    # An interrupted scan can leave newly indexed mail unsorted. Its tags
+    # aren't routing instructions until post-new has finished with it.
+    query="tag:${tag} and not tag:new"
     # Don't make archive copies of drafts. aerc needs a single file when it
     # replaces a recalled draft.
     if [ "${tag}" = "archive" ]; then
@@ -88,7 +90,7 @@ folder_prune() {
     # Usage: folder_prune "tag" "folder"
     tag="$1"
     folder="$2"
-    query="folder:\"${folder}\" and not tag:${tag}"
+    query="folder:\"${folder}\" and not tag:${tag} and not tag:new"
     # Leave any existing archive copies of drafts alone.
     if [ "${tag}" = "archive" ]; then
         query="${query} and not tag:draft"
@@ -144,7 +146,7 @@ eof
 
 # If it doesn't have a routing tag, then mark it as archived.
 # Leave drafts where aerc saved them.
-archive_query='not tag:archive and not tag:inbox and not tag:deleted and not tag:sent and not tag:draft'
+archive_query='not tag:new and not tag:archive and not tag:inbox and not tag:deleted and not tag:sent and not tag:draft'
 while IFS= read -r tag && [ -n "${tag}" ]; do
     archive_query="${archive_query} and not tag:${tag}"
 done <<eof

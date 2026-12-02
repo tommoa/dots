@@ -121,7 +121,9 @@
       inherit user;
 
       new = {
-        tags = ["unread" "inbox"];
+        # Folder membership is assigned in post-new. Until that completes,
+        # pre-new must not interpret indexing defaults as local routing edits.
+        tags = ["unread" "new"];
         ignore = [
           ".mbsyncstate"
           ".uidvalidity"
