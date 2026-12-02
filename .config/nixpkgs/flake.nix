@@ -96,13 +96,7 @@
         extraSpecialArgs = {inherit timeZone;};
         pkgs = import nixpkgs {
           inherit system;
-          config = {
-            allowUnfree = true;
-            permittedInsecurePackages = [
-              # bitwarden-desktop still depends on electron_39 in nixpkgs 26.05.
-              "electron-39.8.10"
-            ];
-          };
+          config.allowUnfree = true;
           overlays = [
             (import ./overlays)
             (import ./flake-overlays inputs)
@@ -116,13 +110,6 @@
             {
               home.username = username;
               home.homeDirectory = homeDirectory;
-              nixpkgs.config = {
-                allowUnfree = true;
-                permittedInsecurePackages = [
-                  # bitwarden-desktop still depends on electron_39 in nixpkgs 26.05.
-                  "electron-39.8.10"
-                ];
-              };
             }
           ]
           ++ map (profile: ./modules/home-manager/profiles/${profile}.nix) profiles
