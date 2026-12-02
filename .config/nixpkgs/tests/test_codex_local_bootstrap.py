@@ -27,14 +27,12 @@ class CodexLocalStateTests(unittest.TestCase):
         (self.shared / "server-config.toml").symlink_to(self.generation)
         (self.shared / "AGENTS.md").write_text("managed input")
         (self.shared / "skills").mkdir()
-        self.wrapper = self.root / "codex-wrapper"
-        self.wrapper.write_text("wrapper")
         self.env = dict(os.environ, HOME=str(self.home), CODEX_HOME=str(self.local),
                         CODEX_SQLITE_HOME=str(self.local / "sqlite"))
 
     def bootstrap(self):
         return subprocess.run(
-            ["bash", str(SCRIPT), str(self.wrapper)],
+            ["bash", str(SCRIPT)],
             env=self.env, check=True, capture_output=True, text=True,
         )
 

@@ -200,7 +200,7 @@ in {
       model_providers.cli_proxy_api = {
         name = "CLIProxyAPI (subscriptions + ai-proxy)";
         base_url = "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v1";
-        # Keep ChatGPT authentication active for account identity and Remote.
+        # Keep ChatGPT authentication active for account identity.
         # The loopback-only proxy uses its own upstream OAuth credentials.
         requires_openai_auth = true;
         wire_api = "responses";

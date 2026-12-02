@@ -29,7 +29,7 @@
       wrapProgram $out/bin/codex \
         --set CODEX_HOME ${lib.escapeShellArg localHome} \
         --set CODEX_SQLITE_HOME ${lib.escapeShellArg localSqliteHome} \
-        --run ${lib.escapeShellArg "${localBootstrap}/bin/codex-local-bootstrap \"$0\""} \
+        --run ${localBootstrap}/bin/codex-local-bootstrap \
         ${lib.optionalString (config.programs.codex.settings ? model_provider) "--add-flags ${lib.escapeShellArg "-c model_provider=${config.programs.codex.settings.model_provider}"}"}
     '';
   };
@@ -84,11 +84,8 @@ in {
     };
   };
   config = {
-    # Desktop's SSH launcher reads these before invoking our wrapped binary.
-    home.sessionVariables = lib.mkIf (localStateEnabled && config.programs.codex.enable) {
-      CODEX_HOME = localHome;
-      CODEX_SQLITE_HOME = localSqliteHome;
-    };
+    # The usage and credit-reset helpers read auth.json outside the wrapper.
+    home.sessionVariables.CODEX_HOME = lib.mkIf (localStateEnabled && config.programs.codex.enable) localHome;
     # Codex mutates config.toml at runtime, while Home Manager manages it as a
     # read-only store link. Copy the freshly linked generation after linking so
     # Codex always gets the latest declarative settings in a writable file.
@@ -109,14 +106,6 @@ in {
         force = true;
       };
       ".codex/config.toml".force = true;
-      # `codex remote-control start` currently requires the installer-managed
-      # standalone layout. Keep that compatibility path declarative while
-      # pointing it at the exact package selected by programs.codex. This is
-      # important for hosts that wrap Codex to relocate its runtime state.
-      ".codex/packages/standalone/current/codex" = {
-        source = "${config.programs.codex.package}/bin/codex";
-        force = true;
-      };
       ".tmux-codex.conf".text = ''
         set -g @codex_subscription_usage_segment "#(${codexTmuxSegment}/bin/codex-subscription-usage-tmux)"
       '';

@@ -2,12 +2,6 @@
 
 set -eu
 
-if [ "$#" -ne 1 ]; then
-	echo "Usage: codex-local-bootstrap CODEX_WRAPPER" >&2
-	exit 2
-fi
-
-codex_wrapper="$1"
 shared_codex_home="$HOME/.codex"
 managed_config="$shared_codex_home/server-config.toml"
 applied_config_source="$CODEX_HOME/.managed-config-source"
@@ -62,10 +56,7 @@ install_managed_config() {
 	mv -Tf "$temporary_source" "$applied_config_source"
 }
 
-install -d -m 700 \
-	"$CODEX_HOME" \
-	"$CODEX_SQLITE_HOME" \
-	"$CODEX_HOME/packages/standalone/current"
+install -d -m 700 "$CODEX_HOME" "$CODEX_SQLITE_HOME"
 
 # Serialize first-start and generation changes without holding the lock while
 # Codex itself runs.
@@ -83,7 +74,3 @@ if [ -e "$shared_codex_home/codex-api-key-helper" ] || [ -L "$shared_codex_home/
 	link_managed_input "$shared_codex_home/codex-api-key-helper" "$CODEX_HOME/codex-api-key-helper"
 fi
 link_managed_input "$shared_codex_home/skills" "$CODEX_HOME/skills"
-
-link_managed_input \
-	"$(readlink -f "$codex_wrapper")" \
-	"$CODEX_HOME/packages/standalone/current/codex"
