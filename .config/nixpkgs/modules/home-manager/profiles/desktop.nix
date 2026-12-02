@@ -132,12 +132,6 @@ in {
     events."before-sleep" = "${pkgs.swaylock}/bin/swaylock -f";
   };
 
-  # wayland.windowManager.hyprland = {
-  #   enable = pkgs.stdenv.isLinux;
-  #   package = null;
-  #   portalPackage = null;
-  # };
-
   programs.swaylock = {
     enable = pkgs.stdenv.isLinux;
     settings = {

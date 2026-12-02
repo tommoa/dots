@@ -56,6 +56,11 @@
     ...
   }: let
     zen-browser-module = inputs.zen-browser.homeModules.beta;
+    hostOverlays = [
+      (import ./overlays)
+      (import ./flake-overlays inputs)
+      inputs.llm-agents.overlays.shared-nixpkgs
+    ];
 
     # Path to agenix secrets (relative to flake)
     secretsPath = ./secrets;
@@ -80,41 +85,41 @@
       };
     };
 
-    # Helper function to create home-manager configurations
-    mkHomeConfig = {
+    homeProfileModules = {
       username,
       homeDirectory,
+      profiles ? ["base" "development"],
+      extraModules ? [],
+      ...
+    }:
+      [
+        zen-browser-module
+        {home = {inherit username homeDirectory;};}
+      ]
+      ++ map (profile: ./modules/home-manager/profiles/${profile}.nix) profiles
+      ++ extraModules;
+
+    mkHomeConfig = args @ {
       system,
       timeZone ? "Australia/Sydney",
-      profiles ? [
-        "base"
-        "development"
-      ],
-      extraModules ? [],
+      ...
     }:
       home-manager.lib.homeManagerConfiguration {
         extraSpecialArgs = {inherit timeZone;};
         pkgs = import nixpkgs {
           inherit system;
           config.allowUnfree = true;
-          overlays = [
-            (import ./overlays)
-            (import ./flake-overlays inputs)
-            inputs.llm-agents.overlays.shared-nixpkgs
-          ];
+          overlays = hostOverlays;
         };
-        modules =
-          [
-            agenix-module
-            zen-browser-module
-            {
-              home.username = username;
-              home.homeDirectory = homeDirectory;
-            }
-          ]
-          ++ map (profile: ./modules/home-manager/profiles/${profile}.nix) profiles
-          ++ extraModules;
+        modules = [agenix-module] ++ homeProfileModules args;
       };
+
+    integratedHomeManager = homeConfig: extraUserModules: {
+      useGlobalPkgs = true;
+      useUserPackages = true;
+      sharedModules = [agenix-module];
+      users.${homeConfig.username}.imports = homeProfileModules homeConfig ++ extraUserModules;
+    };
 
     t3codePolicyModule = platform: {pkgs, ...}: let
       policy = pkgs.writeText "t3code-policy.json" (builtins.toJSON {
@@ -144,32 +149,15 @@
           hostConfig
           (t3codePolicyModule "darwin")
           inputs.agenix.darwinModules.default
-          {
-            nixpkgs.overlays = [
-              (import ./overlays)
-              (import ./flake-overlays inputs)
-              inputs.llm-agents.overlays.shared-nixpkgs
-            ];
-          }
           home-manager.darwinModules.home-manager
           {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.sharedModules = [
-              agenix-module
+            nixpkgs.overlays = hostOverlays;
+            home-manager = integratedHomeManager homeConfig [
+              {
+                targets.darwin.copyApps.enable = false;
+                targets.darwin.linkApps.enable = true;
+              }
             ];
-            home-manager.users.${homeConfig.username} = {...}: {
-              imports =
-                [
-                  zen-browser-module
-                ]
-                ++ map (profile: ./modules/home-manager/profiles/${profile}.nix) homeConfig.profiles
-                ++ (homeConfig.extraModules or []);
-              home.username = homeConfig.username;
-              home.homeDirectory = homeConfig.homeDirectory;
-              targets.darwin.copyApps.enable = false;
-              targets.darwin.linkApps.enable = true;
-            };
           }
         ];
         specialArgs = {
@@ -188,31 +176,14 @@
           hostConfig
           (t3codePolicyModule "linux")
           inputs.agenix.nixosModules.default
-          {
-            nixpkgs.overlays = [
-              (import ./overlays)
-              (import ./flake-overlays inputs)
-              inputs.llm-agents.overlays.shared-nixpkgs
-            ];
-          }
           home-manager.nixosModules.home-manager
           ({config, ...}: {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.extraSpecialArgs.timeZone = config.time.timeZone;
-            home-manager.sharedModules = [
-              agenix-module
-            ];
-            home-manager.users.${homeConfig.username} = {...}: {
-              imports =
-                [
-                  zen-browser-module
-                ]
-                ++ map (profile: ./modules/home-manager/profiles/${profile}.nix) homeConfig.profiles
-                ++ (homeConfig.extraModules or []);
-              home.username = homeConfig.username;
-              home.homeDirectory = homeConfig.homeDirectory;
-            };
+            nixpkgs.overlays = hostOverlays;
+            home-manager =
+              integratedHomeManager homeConfig []
+              // {
+                extraSpecialArgs.timeZone = config.time.timeZone;
+              };
           })
           # Let the configured user run update-nix's exact switch command
           # without a password. The flake is user-writable, so this still
