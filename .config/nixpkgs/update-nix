@@ -309,10 +309,7 @@ resource_selected() {
         linux:*:nixpkgs-darwin|linux:*:nix-darwin)
             return 1
             ;;
-        darwin:*:codex-desktop-linux)
-            return 1
-            ;;
-        *server*:zen-browser|*server*:codex-desktop-linux)
+        *server*:zen-browser)
             return 1
             ;;
     esac
@@ -483,8 +480,8 @@ INPUT OPTIONS:
   --no-<input>    Exclude <input> (takes precedence over inclusion)
 
 By default, these resources are excluded: ${DEFAULT_EXCLUDED_INPUTS}
-Smart exclusions also remove nix-darwin inputs on Linux, codex-desktop-linux
-on Darwin, and zen-browser plus codex-desktop-linux for server configurations.
+Smart exclusions also skip nix-darwin inputs on Linux and zen-browser for
+server configurations.
 Pseudo-inputs are refreshed by their package-local updater scripts.
 The Arista Browser Extension signs and publishes an unlisted AMO version, so it
 is never selected by --all. Use --arista-browser-extension explicitly for the

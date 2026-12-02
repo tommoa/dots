@@ -31,7 +31,6 @@ in {
   neovim-unwrapped = neovim-unwrapped-wasm;
   neovim = unstable.wrapNeovim neovim-unwrapped-wasm {};
 
-  chatgpt-desktop = inputs.codex-desktop-linux.packages.${super.stdenv.hostPlatform.system}.default;
   codex = inputs.llm-agents.packages.${super.stdenv.hostPlatform.system}.codex.overrideAttrs (old: {
     # AWS-LC 5 uses prefixed symbols and no longer provides openssl.pc by
     # default. Supply OpenSSL separately for Codex's native-tls dependency.

@@ -17,7 +17,7 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[1] / "update-nix"
 INPUTS = [
     "nixpkgs", "nixpkgs-darwin", "nix-darwin", "home-manager",
-    "zen-browser", "codex-desktop-linux", "llm-agents", "fresh-input",
+    "zen-browser", "llm-agents", "fresh-input",
 ]
 PSEUDOS = {
     "arista-browser-extension": "packages/arista-browser-extension/update.sh",
@@ -168,7 +168,7 @@ class UpdateNixScenarios:
                 self.assertEqual(activations[0]["command"], "sudo")
                 self.assertEqual(activations[0]["args"][0], rebuild)
                 self.assertIn(str(self.flake) + "#arbitrary-host-492", activations[0]["args"])
-                excluded = {"codex-desktop-linux"} if platform == "Darwin" else {"nix-darwin", "nixpkgs-darwin"}
+                excluded = {"nix-darwin", "nixpkgs-darwin"} if platform == "Linux" else set()
                 self.assertEqual(self.selected_inputs(), set(INPUTS) - excluded)
                 self.assertFalse(set(self.stages()) & set(PSEUDOS))
                 (self.bin / rebuild).unlink()
@@ -180,7 +180,7 @@ class UpdateNixScenarios:
                 self.run_script()
                 self.assertIn(str(self.flake) + "#toma@server", self.events[-1]["args"])
                 self.assertEqual(self.selected_inputs(), set(INPUTS) - {
-                    "nixpkgs-darwin", "nix-darwin", "zen-browser", "codex-desktop-linux",
+                    "nixpkgs-darwin", "nix-darwin", "zen-browser",
                 })
                 self.env.pop(signal)
 
@@ -201,7 +201,6 @@ class UpdateNixScenarios:
         self.env["TEST_CONFIGS"] = json.dumps(["toma@server-special"])
         self.run_script("home", "toma@server-special")
         self.assertNotIn("zen-browser", self.selected_inputs())
-        self.assertNotIn("codex-desktop-linux", self.selected_inputs())
 
     def test_explicit_home_and_config_override(self):
         self.make_command(self.bin / "nixos-rebuild")

@@ -33,7 +33,6 @@
         ${lib.optionalString (config.programs.codex.settings ? model_provider) "--add-flags ${lib.escapeShellArg "-c model_provider=${config.programs.codex.settings.model_provider}"}"}
     '';
   };
-  palette = import ../../../../../themes/one-dark.nix;
   modelDefaults = config.my.modelSelection.defaults.${config.my.modelSelection.profile};
   codexSubscriptionAccounts = builtins.readFile ../codex-cli-proxy-accounts.sh;
   codexReset = pkgs.writeShellApplication {
@@ -181,31 +180,6 @@ in {
         analytics.enabled = false;
         feedback.enabled = false;
         projects.${config.home.homeDirectory}.trust_level = "trusted";
-        # The desktop app reads these from config.toml's [desktop] table,
-        # rather than from the top-level CLI/TUI settings.
-        desktop = {
-          dock-icon-preference = "codex-system";
-          sansFontSize = 15;
-          codeFontSize = 15;
-          appearanceTheme = "dark";
-          appearanceDarkCodeThemeId = "one";
-          appearanceDarkChromeTheme = {
-            accent = "#${palette.blue}";
-            contrast = 60;
-            fonts = {
-              code = "monospace";
-              ui = "monospace";
-            };
-            ink = "#${palette.white}";
-            surface = "#${palette.background}";
-            opaqueWindows = true;
-            semanticColors = {
-              diffAdded = "#${palette.green}";
-              diffRemoved = "#${palette.red}";
-              skill = "#${palette.magenta}";
-            };
-          };
-        };
         tui.theme = "one-half-dark";
       };
     };
