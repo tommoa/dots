@@ -28,10 +28,15 @@
         ${lib.escapeShellArg "${config.xdg.configHome}/t3code/managed-settings.json"}
     '';
   };
+  t3code = pkgs.t3code.override {
+    # Both launchers use Home Manager's provider binaries and their wrappers.
+    providerPackages = [config.home.profileDirectory];
+  };
   localPackage = pkgs.symlinkJoin {
     name = "t3code-with-local-state";
-    inherit (pkgs.t3code) meta version;
-    paths = [pkgs.t3code];
+    inherit (t3code) meta version;
+    paths = [t3code];
+    passthru = {inherit (t3code) desktop;};
     nativeBuildInputs = [pkgs.makeWrapper];
     postBuild = ''
       wrapProgram $out/bin/t3 \
@@ -180,7 +185,7 @@ in {
       package =
         if localStateEnabled
         then localPackage
-        else pkgs.t3code;
+        else t3code;
       mutableUserSettings = true;
       mutableClientSettings = true;
       userSettings = {

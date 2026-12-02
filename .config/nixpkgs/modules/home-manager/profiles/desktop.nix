@@ -25,7 +25,7 @@ in {
     ++ [
       # Desktop applications
       obsidian
-      t3code-desktop
+      (t3code-desktop.override {t3code = config.programs.t3code.package;})
 
       # Messaging
       discord
