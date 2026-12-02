@@ -1,4 +1,19 @@
-{pkgs, ...}: {
+{pkgs, ...}: let
+  littleZenTitle = "(^| — )Little Zen$";
+  centerLittleZen = pkgs.writeShellScript "center-little-zen" ''
+    window=$(yabai -m query --windows --window "$1") || exit
+    position=$(yabai -m query --displays | ${pkgs.jq}/bin/jq -er --argjson window "$window" '
+      .[]
+      | select(.index == $window.display)
+      | .frame as $display
+      | $window.frame as $frame
+      | ($display.x + ($display.w - $frame.w) / 2 | round) as $x
+      | ($display.y + ($display.h - $frame.h) / 2 | round) as $y
+      | "abs:\($x):\($y)"
+    ') || exit
+    yabai -m window "$1" --move "$position"
+  '';
+in {
   environment.systemPackages = [
     pkgs.betterdisplay
   ];
@@ -38,13 +53,15 @@
     extraConfig = ''
       yabai -m rule --add app='System Settings' manage=off
       yabai -m rule --add label=t3-code app='^(Electron|T3 Code( \(Beta\))?)$' title='^T3 Code' space=3
-      yabai -m rule --add app='Zen' space=2
+      yabai -m rule --add label=little-zen app='^Zen$' title='${littleZenTitle}' manage=off
+      yabai -m rule --add label=zen app='^Zen$' title!='${littleZenTitle}' space=2
       yabai -m rule --add app='Obsidian' space=5
       yabai -m rule --add app='Discord' space=4
       yabai -m rule --add app='WhatsApp' space=4
       yabai -m rule --add app='Messenger' space=4
       yabai -m rule --add app='Messages' space=4
       yabai -m signal --add event=dock_did_restart action="sudo yabai --load-sa"
+      yabai -m signal --add label=center-little-zen app='^Zen$' title='${littleZenTitle}' event=window_created action='${centerLittleZen} "$YABAI_WINDOW_ID"'
       yabai -m signal --add app='^Ghostty$' event=window_created action='yabai -m space --layout bsp'
       yabai -m signal --add app='^Ghostty$' event=window_destroyed action='yabai -m space --layout bsp'
       sudo yabai --load-sa
