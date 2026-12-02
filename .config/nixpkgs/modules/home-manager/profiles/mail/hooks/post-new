@@ -96,15 +96,6 @@ notmuch tag +deleted -inbox -- folder:"\"${trash}\""
 # If its been sent, pass that on through
 notmuch tag +sent -unread -- folder:"\"${sent}\"" and not tag:sent
 
-# A maildir filename ending in T means that a client has marked the message
-# deleted. Move it to the configured trash folder instead of removing it.
-inbox_files=$(notmuch search --output=files tag:inbox)
-while IFS= read -r file && [ -n "${file}" ];
-do
-    move_to_folder "${file}" "${trash}"
-done <<eof
-$(printf '%s\n' "${inbox_files}" | grep 'T$' || true)
-eof
 # If its already been archived, mark it as such
 notmuch tag +archive -inbox -- folder:"\"${archive}\"" and not "${inbox_query}" and not tag:archive and not tag:draft
 # If mail comes back into the inbox on the server, put it back here too.
