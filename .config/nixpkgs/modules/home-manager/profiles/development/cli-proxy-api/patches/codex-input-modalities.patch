@@ -2,7 +2,9 @@ diff --git a/internal/config/config_types.go b/internal/config/config_types.go
 index 9151df1..459fe46 100644
 --- a/internal/config/config_types.go
 +++ b/internal/config/config_types.go
-@@ -971,6 +971,9 @@ type CodexModel struct {
+@@ -1080,10 +1080,13 @@ type CodexModel struct {
+ 	DisplayName string `yaml:"display-name,omitempty" json:"display-name,omitempty"`
+ 
  	// MaxContextLength overrides the context window advertised to Codex clients.
  	MaxContextLength int `yaml:"max-context-length,omitempty" json:"max-context-length,omitempty"`
  
@@ -12,7 +14,9 @@ index 9151df1..459fe46 100644
  	// ForceMapping rewrites upstream response model fields back to Alias.
  	ForceMapping bool `yaml:"force-mapping,omitempty" json:"force-mapping,omitempty"`
  
-@@ -994,10 +997,11 @@ func (m CodexModel) GetName() string { return m.Name }
+ 	// IsCompat converts Codex MultiAgentV2 agent_message items into portable
+ 	// Responses message/user input when client.codex.optimize-multi-agent-v2 is also true.
+@@ -1105,10 +1108,11 @@ func (m CodexModel) GetName() string { return m.Name }
  
  func (m CodexModel) GetAlias() string { return m.Alias }
  

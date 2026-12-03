@@ -2,7 +2,10 @@ diff --git a/internal/config/config_types.go b/internal/config/config_types.go
 index 459fe46..d29b87b 100644
 --- a/internal/config/config_types.go
 +++ b/internal/config/config_types.go
-@@ -968,6 +968,9 @@ type CodexModel struct {
+@@ -1076,12 +1076,15 @@ type CodexModel struct {
+ 	// Alias is the client-facing model name that maps to Name.
+ 	Alias string `yaml:"alias" json:"alias"`
+ 
  	// DisplayName is the optional human-readable name shown in model catalogs.
  	DisplayName string `yaml:"display-name,omitempty" json:"display-name,omitempty"`
  
@@ -12,7 +15,10 @@ index 459fe46..d29b87b 100644
  	// MaxContextLength overrides the context window advertised to Codex clients.
  	MaxContextLength int `yaml:"max-context-length,omitempty" json:"max-context-length,omitempty"`
  
-@@ -997,6 +1000,8 @@ func (m CodexModel) GetName() string { return m.Name }
+ 	// InputModalities declares supported input capabilities for Codex clients.
+ 	InputModalities []string `yaml:"input-modalities,omitempty" json:"input-modalities,omitempty"`
+ 
+@@ -1108,6 +1111,8 @@ func (m CodexModel) GetName() string { return m.Name }
  
  func (m CodexModel) GetAlias() string { return m.Alias }
  
@@ -21,7 +27,11 @@ index 459fe46..d29b87b 100644
  func (m CodexModel) GetDisplayName() string       { return m.DisplayName }
  func (m CodexModel) GetMaxContextLength() int     { return m.MaxContextLength }
  func (m CodexModel) GetInputModalities() []string { return m.InputModalities }
-@@ -1187,6 +1192,9 @@ type OpenAICompatibilityModel struct {
+@@ -1298,14 +1303,17 @@ type OpenAICompatibilityModel struct {
+ 
+ 	// Alias is the model name alias that clients will use to reference this model.
+ 	Alias string `yaml:"alias" json:"alias"`
+ 
  	// DisplayName is the optional human-readable name shown in model catalogs.
  	DisplayName string `yaml:"display-name,omitempty" json:"display-name,omitempty"`
  
@@ -31,7 +41,11 @@ index 459fe46..d29b87b 100644
  	// MaxContextLength overrides the context window advertised to Codex clients.
  	MaxContextLength int `yaml:"max-context-length,omitempty" json:"max-context-length,omitempty"`
  
-@@ -1220,6 +1228,8 @@ func (m OpenAICompatibilityModel) GetName() string { return m.Name }
+ 	// ForceMapping rewrites upstream response model fields back to Alias.
+ 	ForceMapping bool `yaml:"force-mapping,omitempty" json:"force-mapping,omitempty"`
+ 
+ 	// Image marks this model as callable through /v1/images/generations and /v1/images/edits.
+@@ -1337,6 +1345,8 @@ func (m OpenAICompatibilityModel) GetName() string { return m.Name }
  
  func (m OpenAICompatibilityModel) GetAlias() string { return m.Alias }
  
