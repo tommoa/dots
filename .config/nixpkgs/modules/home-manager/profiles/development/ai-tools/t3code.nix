@@ -32,16 +32,21 @@
     # Both launchers use Home Manager's provider binaries and their wrappers.
     providerPackages = [config.home.profileDirectory];
   };
-  localPackage = pkgs.symlinkJoin {
-    name = "t3code-with-local-state";
+  cliPackage = pkgs.symlinkJoin {
+    name = "t3code-cli-${t3code.version}";
     inherit (t3code) meta version;
-    paths = [t3code];
+    # Building the upstream wrapper requires both outputs, even for its CLI.
+    paths = [t3code.unwrapped];
     passthru = {inherit (t3code) desktop;};
     nativeBuildInputs = [pkgs.makeWrapper];
     postBuild = ''
-      wrapProgram $out/bin/t3 \
+      wrapProgram "$out/bin/t3" \
+        --prefix PATH : ${lib.escapeShellArg (lib.makeBinPath t3code.providerPackages)} \
+        --set-default T3CODE_TELEMETRY_ENABLED false \
+        ${lib.optionalString localStateEnabled ''
         --set T3CODE_HOME ${lib.escapeShellArg localHome} \
         --run ${lib.escapeShellArg "${localBootstrap}/bin/t3code-local-bootstrap"}
+      ''}
     '';
   };
   defaultModelSelection = {
@@ -188,10 +193,7 @@ in {
     home.packages = lib.optional (localStateEnabled && config.programs.t3code.enable) localBootstrap;
     programs.t3code = {
       enable = true;
-      package =
-        if localStateEnabled
-        then localPackage
-        else t3code;
+      package = cliPackage;
       mutableUserSettings = true;
       mutableClientSettings = true;
       userSettings = {
