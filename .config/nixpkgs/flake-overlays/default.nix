@@ -6,6 +6,23 @@ inputs: _self: super: let
 
   llmAgents = inputs.llm-agents.packages.${super.stdenv.hostPlatform.system};
 
+  t3code = llmAgents.t3code.override {
+    t3code-unwrapped = llmAgents.t3code.unwrapped.overrideAttrs (old: {
+      postPatch =
+        old.postPatch
+        + ''
+          highlightingExtensions=packages/client-runtime/src/highlightingExtensions.ts
+          if [[ ! -f "$highlightingExtensions" ]]; then
+            highlightingExtensions=apps/web/src/lib/syntaxHighlighting.ts
+          fi
+          substituteInPlace "$highlightingExtensions" \
+            --replace-fail 'setCustomExtension("xslt", "xml");' 'setCustomExtension("xslt", "xml");
+          setCustomExtension("tin", "cpp");
+          setCustomExtension("itin", "cpp");'
+        '';
+    });
+  };
+
   neovim-unwrapped-wasm =
     (unstable.neovim-unwrapped.override {
       wasmSupport = true;
@@ -26,6 +43,8 @@ in {
   neovim-unwrapped = neovim-unwrapped-wasm;
   neovim = unstable.wrapNeovim neovim-unwrapped-wasm {};
 
-  inherit (llmAgents) codex cursor-agent opencode2 t3code t3code-desktop;
+  inherit (llmAgents) codex cursor-agent opencode2;
+  inherit t3code;
+  t3code-desktop = llmAgents.t3code-desktop.override {inherit t3code;};
   pi-coding-agent = llmAgents.pi;
 }
