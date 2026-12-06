@@ -1,4 +1,21 @@
 {pkgs, ...}: let
+  t3CodeApp = "^(Electron|T3 Code( \\(Beta\\))?)$";
+  moveT3Code = pkgs.writeShellScript "move-t3-code" ''
+    window=$(yabai -m query --windows --window "$1") || exit
+    pid=$(printf '%s\n' "$window" | ${pkgs.jq}/bin/jq -er '
+      select(.subrole == "AXStandardWindow" and .space != 3) | .pid
+    ') || exit 0
+
+    # The Nix launcher uses the shared Electron binary and passes the app as an argument.
+    if [ "$(printf '%s\n' "$window" | ${pkgs.jq}/bin/jq -r .app)" = Electron ]; then
+      case "$(/bin/ps -ww -p "$pid" -o command=)" in
+        *"/libexec/t3code/apps/desktop"|*"/libexec/t3code/apps/desktop "*) ;;
+        *) exit 0 ;;
+      esac
+    fi
+
+    yabai -m window "$1" --space 3
+  '';
   littleZenTitle = "(^| — )Little Zen$";
   centerLittleZen = pkgs.writeShellScript "center-little-zen" ''
     window=$(yabai -m query --windows --window "$1") || exit
@@ -52,7 +69,6 @@ in {
 
     extraConfig = ''
       yabai -m rule --add app='System Settings' manage=off
-      yabai -m rule --add label=t3-code app='^(Electron|T3 Code( \(Beta\))?)$' title='^T3 Code' space=3
       yabai -m rule --add label=little-zen app='^Zen$' title='${littleZenTitle}' manage=off
       yabai -m rule --add label=zen app='^Zen$' title!='${littleZenTitle}' space=2
       yabai -m rule --add app='Obsidian' space=5
@@ -61,6 +77,7 @@ in {
       yabai -m rule --add app='Messenger' space=4
       yabai -m rule --add app='Messages' space=4
       yabai -m signal --add event=dock_did_restart action="sudo yabai --load-sa"
+      yabai -m signal --add label=move-t3-code app='${t3CodeApp}' event=window_created action='${moveT3Code} "$YABAI_WINDOW_ID"'
       yabai -m signal --add label=center-little-zen app='^Zen$' title='${littleZenTitle}' event=window_created action='${centerLittleZen} "$YABAI_WINDOW_ID"'
       yabai -m signal --add app='^Ghostty$' event=window_created action='yabai -m space --layout bsp'
       yabai -m signal --add app='^Ghostty$' event=window_destroyed action='yabai -m space --layout bsp'
