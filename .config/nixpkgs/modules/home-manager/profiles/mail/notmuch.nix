@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }: let
   # These settings are read by the shared Notmuch hooks. Keep mailbox policy
@@ -138,6 +139,19 @@
       maildir.synchronize_flags = true;
     };
 in {
+  # notmuch-addrlookup prefers NOTMUCH_CONFIG over --config, so set it for
+  # each account even when aerc inherits a different database from the shell.
+  accounts.email.accounts =
+    lib.mapAttrs (accountName: _: {
+      aerc.extraAccounts.address-book-cmd = lib.concatStringsSep " " [
+        (lib.getExe' pkgs.coreutils "env")
+        ''NOTMUCH_CONFIG="${config.home.homeDirectory}/.config/notmuch/${accountName}"''
+        (lib.getExe pkgs.notmuch-addrlookup)
+        "--format=aerc -- %s"
+      ];
+    })
+    notmuchAccounts;
+
   home.file =
     lib.mapAttrs' (
       accountName: metadata:
