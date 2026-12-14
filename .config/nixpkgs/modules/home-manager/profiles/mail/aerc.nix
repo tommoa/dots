@@ -1,4 +1,8 @@
-{pkgs, ...}: let
+{
+  lib,
+  pkgs,
+  ...
+}: let
   # Applied to both the message list and viewer contexts below.
   tagBindings = {
     "a" = ":modify -inbox -deleted +archive<Enter>";
@@ -76,6 +80,9 @@ in {
         show-headers = false;
         header-layout = "From|To,Cc|Bcc,Date,Subject";
       };
+
+      # Add rendered Markdown on demand, keeping the source as text/plain.
+      multipart-converters."text/html" = "${lib.getExe pkgs.cmark-gfm} -e autolink -e strikethrough -e table";
 
       filters = {
         # HTML email rendering with inline images via kitty graphics protocol.
@@ -285,6 +292,8 @@ in {
         "s" = ":sign<Enter>";
         "x" = ":encrypt<Enter>";
         "v" = ":preview<Enter>";
+        "H" = ":multipart text/html<Enter>";
+        "h" = ":multipart -d text/html<Enter>";
         "p" = ":postpone<Enter>";
         "q" = ":choose -o d discard abort -o p postpone postpone<Enter>";
         "e" = ":edit<Enter>";
