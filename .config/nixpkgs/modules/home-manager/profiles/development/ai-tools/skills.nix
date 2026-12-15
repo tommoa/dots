@@ -42,7 +42,7 @@
     `orchestrator_capabilities`: Haiku with `thinking: true` and
     `reasoning_effort: high`, Opus with `effort: high`.
   '');
-  opencodeCursorGuidance = lib.optionalString config.my.opencode.cursorEnabled (section ''
+  opencodeCursorGuidance = lib.optionalString (config.my.aiTools.profile == "work") (section ''
     ## Cursor in OpenCode
 
     Cursor is an additional provider for work tasks only. On a Cursor route,
@@ -74,16 +74,12 @@
         subagent = providerPrefix + models.subagent;
       };
     };
-  providerPrefix =
-    if provider == "cli-proxy-api"
-    then "cli_proxy_api/"
-    else "${provider}/";
   cursorModelSelectionSkill = modelSelectionSkill {
     guidance = cursorGuidance + cursorViaT3Guidance;
     roles = models.cursor;
   };
   codexModelSelectionSkill = harnessSkill "" "";
-  opencodeModelSelectionSkill = harnessSkill providerPrefix opencodeCursorGuidance;
+  opencodeModelSelectionSkill = harnessSkill "${provider}/" opencodeCursorGuidance;
   sharedSkillSources = {
     api-design-evaluation = ../ai-skills/api-design-evaluation;
     architectural-decision-record = ../ai-skills/architectural-decision-record;
@@ -141,15 +137,20 @@ in {
       inherit config lib pkgs;
       skills = skillSourcesByHarness.cursor // explicitSkills;
     }))
-    (lib.mkIf config.programs.codex.enable {home.file = codexSkillFiles;})
-    {
-      home.file.".codex/AGENTS.md" = {
-        force = true;
-        source = ../context.md;
-      };
-      programs.opencode.skills = skillSourcesByHarness.opencode;
+    (lib.mkIf config.programs.codex.enable {
+      home.file =
+        codexSkillFiles
+        // {
+          ".codex/AGENTS.md" = {
+            force = true;
+            source = ../context.md;
+          };
+        };
       programs.codex.skills = removeAttrs skillSourcesByHarness.codex (builtins.attrNames explicitSkills);
+    })
+    (lib.mkIf config.programs.opencode.enable {
+      programs.opencode.skills = skillSourcesByHarness.opencode;
       xdg.configFile."opencode/AGENTS.md".source = ../context.md;
-    }
+    })
   ];
 }

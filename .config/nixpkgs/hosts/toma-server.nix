@@ -1,9 +1,10 @@
 # Home Manager settings shared by the toma-* work servers.
-{pkgs, ...}: {
-  # The full development profile adds T3 Code and would shadow the work C/C++ tools.
+{...}: {
+  # The full development profile would shadow the work C/C++ tools.
   imports = map (profile: ../modules/home-manager/profiles/${profile}.nix) [
     "base"
-    "development/ai-tools"
+    "development/ai-tools/codex"
+    "development/ai-tools/opencode"
     "development/javascript"
     "development/lua"
     "development/nix"
@@ -16,14 +17,12 @@
   home.username = "toma";
   home.homeDirectory = "/home/toma";
 
-  my.opencode = {
-    enable = true;
-    enableCursor = true;
-    package = pkgs.opencode2;
-    disablePythonFormatters = true;
+  # Use the project's Python tooling instead of OpenCode's formatter defaults.
+  programs.opencode.settings.formatter = {
+    ruff.disabled = true;
+    uv.disabled = true;
   };
 
   # Homes are NFS-shared, so AI tool state lives on each server's local /user volume.
   my.aiTools.localStateRoot = "/user";
-  programs.t3code.enable = false;
 }

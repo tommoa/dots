@@ -1,31 +1,39 @@
-{lib, ...}: {
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  root = config.my.aiTools.localStateRoot;
+  home = config.home.homeDirectory;
+in {
   imports = [
-    ./ai-tools/ai-proxy.nix
-    ./ai-tools/codex.nix
-    ./ai-tools/local-state.nix
     ./ai-tools/models.nix
-    ./ai-tools/opencode.nix
     ./ai-tools/skills.nix
   ];
 
   options.my.aiTools = {
+    localStateRoot = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Host-local volume for AI runtime state on servers with NFS homes";
+    };
     profile = lib.mkOption {
       type = lib.types.enum ["personal" "work"];
       default = "personal";
-      description = "Whether this machine does work or personal AI tasks; work selects work models and permits work-only tools such as Cursor";
+      description = "Whether this host has access to corporate AI services";
     };
     provider = lib.mkOption {
-      type = lib.types.enum ["none" "litellm" "cli-proxy-api"];
-      default = "none";
-      description = ''
-        Model provider shared by Codex and OpenCode. `none` leaves Codex on
-        its direct login and disables OpenCode by default; the module
-        implementing the selected provider configures each harness.
-      '';
+      type = lib.types.enum ["litellm" "cli_proxy_api"];
+      description = "Primary provider supplied by the work or CLIProxyAPI profile";
     };
   };
 
   config = {
     programs.mcp.enable = true;
+    assertions = lib.optional (root != null) {
+      assertion = pkgs.stdenv.isLinux && lib.hasPrefix "/" root && !lib.hasPrefix "${home}/" root && root != home;
+      message = "my.aiTools.localStateRoot must be an absolute Linux path outside the shared home directory.";
+    };
   };
 }

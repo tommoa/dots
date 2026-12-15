@@ -65,29 +65,11 @@
     '';
   };
 in {
-  options.my.codex = {
-    defaultModel = lib.mkOption {
-      type = lib.types.str;
-      default = config.my.models.coordinator;
-      defaultText = lib.literalExpression "config.my.models.coordinator";
-      description = "The default model for codex to use";
-    };
-    reviewModel = lib.mkOption {
-      type = lib.types.str;
-      default = config.my.models.coordinator;
-      defaultText = lib.literalExpression "config.my.models.coordinator";
-      description = "The model to use for the /review command";
-    };
-    subagentModel = lib.mkOption {
-      type = lib.types.str;
-      default = config.my.models.subagent;
-      defaultText = lib.literalExpression "config.my.models.subagent";
-      description = "The default model for Codex subagents";
-    };
-  };
+  imports = [../ai-tools.nix];
+
   config = {
     # The usage and credit-reset helpers read auth.json outside the wrapper.
-    home.sessionVariables.CODEX_HOME = lib.mkIf (localStateEnabled && config.programs.codex.enable) localHome;
+    home.sessionVariables.CODEX_HOME = lib.mkIf localStateEnabled localHome;
     # Codex mutates config.toml at runtime, while Home Manager manages it as a
     # read-only store link. Copy the freshly linked generation after linking so
     # Codex always gets the latest declarative settings in a writable file.
@@ -120,8 +102,8 @@ in {
         then localPackage
         else pkgs.codex;
       settings = {
-        model = config.my.codex.defaultModel;
-        review_model = config.my.codex.reviewModel;
+        model = config.my.models.coordinator;
+        review_model = config.my.models.coordinator;
         model_reasoning_effort = config.my.models.reasoningEffort;
         # The source-built Nix package does not provide the standalone package
         # layout required by Codex's managed background daemon.
@@ -158,7 +140,7 @@ in {
           startup_timeout_sec = 120;
         };
         agents = {
-          default_subagent_model = config.my.codex.subagentModel;
+          default_subagent_model = config.my.models.subagent;
           default_subagent_reasoning_effort = config.my.models.reasoningEffort;
           max_concurrent_threads_per_session = 32;
         };

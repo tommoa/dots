@@ -4,6 +4,16 @@
   pkgs,
   ...
 }: let
+  corporate = config.my.aiTools.profile == "work";
+  port = 8317;
+  url = "http://127.0.0.1:${toString port}";
+  baseUrl = "${url}/v1";
+  accounts = config.accounts.email.accounts;
+  accountPriorities = {
+    "${accounts.personal.address}" = 0;
+    "${accounts.tommoa.address}" = 0;
+    "${accounts.shared.address}" = -10;
+  };
   # Preserve configured limits and expose client metadata through an opt-in catalog.
   proxyPackage = pkgs.llm-agents.cli-proxy-api.overrideAttrs (old: {
     patches =
@@ -23,14 +33,13 @@
   proxyHome = "${config.home.homeDirectory}/.cli-proxy-api";
   proxyRuntimeBase = "${proxyHome}/base.json";
   proxyRuntimeConfig = "${proxyHome}/config.json";
-  aiProxyRefreshInterval = 180;
   proxyConfigBase = (pkgs.formats.json {}).generate "cli-proxy-api-config.json" {
     # Keep the proxy local: the OAuth tokens are subscription credentials and
     # the unauthenticated downstream API is intentionally not exposed to the
     # network. Client authentication would not isolate applications running as
     # the same user, but would duplicate a secret into their environments.
     host = "127.0.0.1";
-    port = config.my.cliProxyApi.port;
+    inherit port;
     auth-dir = proxyHome;
     debug = false;
     logging-to-file = true;
@@ -50,20 +59,9 @@
     max-retry-credentials = 0;
     ws-auth = true;
   };
-  aiProxyOptions =
-    (pkgs.formats.json {}).generate "cli-proxy-api-ai-proxy-options.json"
-    {
-      inherit
-        (config.my.aiProxy)
-        apiKeyEnv
-        baseUrl
-        headers
-        keyFile
-        ;
-      routeOverrides = {
-        inherit (config.my.aiProxy.routeOverrides) chat responses;
-      };
-    };
+  aiProxyOptions = (pkgs.formats.json {}).generate "cli-proxy-api-ai-proxy-options.json" {
+    inherit (import ./ai-tools/ai-proxy.nix config.home.homeDirectory) apiKeyEnv baseUrl headers keyFile routeOverrides;
+  };
   proxyConfigGeneratorSource = pkgs.runCommandLocal "cli-proxy-api-config-generator" {} ''
     mkdir -p "$out/cli-proxy-api" "$out/ai-providers"
     cp ${./cli-proxy-api/config.ts} "$out/cli-proxy-api/config.ts"
@@ -82,7 +80,7 @@
     '';
   };
   proxyConfig =
-    if config.my.aiProxy.enable
+    if corporate
     then proxyRuntimeConfig
     else proxyConfigBase;
   applyAccountPriorities = pkgs.writeShellApplication {
@@ -91,8 +89,8 @@
     text =
       ''
         default_auth_dir=${lib.escapeShellArg proxyHome}
-        priorities=${lib.escapeShellArg (builtins.toJSON config.my.cliProxyApi.accountPriorities)}
-        management_url=${lib.escapeShellArg "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v0/management"}
+        priorities=${lib.escapeShellArg (builtins.toJSON accountPriorities)}
+        management_url=${lib.escapeShellArg "${url}/v0/management"}
       ''
       + builtins.readFile ./cli-proxy-api/apply-priorities.sh;
   };
@@ -104,48 +102,18 @@
     '';
   };
 in {
-  options.my.cliProxyApi = {
-    port = lib.mkOption {
-      type = lib.types.port;
-      default = 8317;
-      description = "Local port for CLIProxyAPI";
-    };
-    accountPriorities = lib.mkOption {
-      type = lib.types.attrsOf lib.types.int;
-      default = {};
-      description = "Codex OAuth account priorities by email. Higher values are preferred; unknown accounts are left unchanged.";
-    };
-  };
-
   config = {
-    # The direct provider remains available on work hosts without CLIProxyAPI.
-    my.aiTools.provider = "cli-proxy-api";
-    # Request routing and pooled usage reporting are separate T3 integrations.
-    programs.t3code.userSettings.usageLimitSources.cli-proxy-api = {
-      kind = "cliproxy";
-      label = "Local CLIProxyAPI";
-      url = "http://127.0.0.1:${toString config.my.cliProxyApi.port}";
-      managementKey = "local";
-      enabled = true;
-    };
-    # T3 surfaces a selected generator's API errors, but silently falls back
-    # to the default agent if the generator is disabled or removed.
-    programs.t3code.userSettings.textGenerators.cli-proxy-titles = {
-      kind = "openaiCompatible";
-      label = "Local CLIProxyAPI";
-      baseUrl = "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v1";
-      enabled = true;
-    };
+    my.aiTools.provider = "cli_proxy_api";
     # The same local provider serves subscription and corporate models;
     # work defaults must select the corporate upstream explicitly.
-    my.models.routePrefix = lib.mkIf (config.my.aiTools.profile == "work" && config.my.aiProxy.enable) "ai-proxy/";
+    my.models.routePrefix = lib.mkIf corporate "ai-proxy/";
     home.packages =
       [
         proxyPackage
         applyAccountPriorities
         codexLogin
       ]
-      ++ lib.optional config.my.aiProxy.enable proxyConfigRefresh;
+      ++ lib.optional corporate proxyConfigRefresh;
 
     home.activation.cliProxyApiDirectories = lib.hm.dag.entryAfter ["writeBoundary"] ''
       run mkdir -p "${proxyHome}/logs"
@@ -156,13 +124,8 @@ in {
       run ${applyAccountPriorities}/bin/cli-proxy-api-apply-priorities
     '';
 
-    # Preserve the last successful discovery across generations. The runtime
-    # config is a cache of a network call, so clobbering it on every switch
-    # would leave Codex with an empty ai-proxy provider for up to one refresh
-    # interval. Only invalidate the cache when the declarative base itself
-    # changed; the refresh service (RunAtLoad + StartInterval / OnBootSec)
-    # then repopulates config.json from the new base.
-    home.activation.cliProxyApiRuntimeConfig = lib.mkIf config.my.aiProxy.enable (
+    # Keep discovered models available between activation and the next refresh.
+    home.activation.cliProxyApiRuntimeConfig = lib.mkIf corporate (
       lib.hm.dag.entryAfter ["cliProxyApiDirectories"] ''
         run ${pkgs.flock}/bin/flock "${proxyRuntimeConfig}.lock" sh -c '
           umask 077
@@ -190,11 +153,11 @@ in {
         "${config.home.homeDirectory}/.config/ai-keys/cli-proxy-management-password"
     '';
 
-    programs.codex.settings = {
-      model_provider = lib.mkIf (config.my.aiTools.provider == "cli-proxy-api") "cli_proxy_api";
+    programs.codex.settings = lib.mkIf config.programs.codex.enable {
+      model_provider = "cli_proxy_api";
       model_providers.cli_proxy_api = {
         name = "CLIProxyAPI (subscriptions + ai-proxy)";
-        base_url = "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v1";
+        base_url = baseUrl;
         # Keep ChatGPT authentication active for account identity.
         # The loopback-only proxy uses its own upstream OAuth credentials.
         requires_openai_auth = true;
@@ -203,25 +166,42 @@ in {
       };
     };
 
-    programs.opencode.settings.plugins = lib.mkIf (config.my.aiTools.provider == "cli-proxy-api") [
-      {
-        package = "${opencodeProxySource}/opencode/cli-proxy-api";
-        options = {
-          baseUrl = "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v1";
+    programs.opencode.settings = lib.mkIf config.programs.opencode.enable {
+      plugins = [
+        {
+          package = "${opencodeProxySource}/opencode/cli-proxy-api";
+          options = {inherit baseUrl;};
+        }
+      ];
+      providers.cli_proxy_api = {
+        package = "@opencode/ai/providers/openai/responses";
+        name =
+          if corporate
+          then "CLIProxyAPI (subscriptions + ai-proxy)"
+          else "CLIProxyAPI (Codex subscriptions)";
+        settings = {
+          baseURL = baseUrl;
+          # The SDK requires a value even though the loopback proxy does not
+          # authenticate local clients.
+          apiKey = "local";
         };
-      }
-    ];
-    programs.opencode.settings.providers.cli_proxy_api = lib.mkIf (config.my.aiTools.provider == "cli-proxy-api") {
-      package = "@opencode/ai/providers/openai/responses";
-      name =
-        if config.my.aiProxy.enable
-        then "CLIProxyAPI (subscriptions + ai-proxy)"
-        else "CLIProxyAPI (Codex subscriptions)";
-      settings = {
-        baseURL = "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v1";
-        # The SDK requires a value even though the loopback proxy does not
-        # authenticate local clients.
-        apiKey = "local";
+      };
+    };
+
+    programs.t3code.userSettings = lib.mkIf config.programs.t3code.enable {
+      usageLimitSources.cli-proxy-api = {
+        kind = "cliproxy";
+        label = "Local CLIProxyAPI";
+        inherit url;
+        managementKey = "local";
+        enabled = true;
+      };
+      # T3 silently falls back to the default agent if the generator is absent.
+      textGenerators.cli-proxy-titles = {
+        kind = "openaiCompatible";
+        label = "Local CLIProxyAPI";
+        inherit baseUrl;
+        enabled = true;
       };
     };
 
@@ -242,13 +222,13 @@ in {
       };
     };
 
-    launchd.agents.cli-proxy-api-refresh = lib.mkIf (pkgs.stdenv.isDarwin && config.my.aiProxy.enable) {
+    launchd.agents.cli-proxy-api-refresh = lib.mkIf (pkgs.stdenv.isDarwin && corporate) {
       enable = true;
       config = {
         ProgramArguments = ["${proxyConfigRefresh}/bin/cli-proxy-api-refresh"];
         WorkingDirectory = proxyHome;
         RunAtLoad = true;
-        StartInterval = aiProxyRefreshInterval;
+        StartInterval = 180;
         StandardOutPath = "${proxyHome}/logs/refresh-stdout.log";
         StandardErrorPath = "${proxyHome}/logs/refresh-stderr.log";
       };
@@ -270,25 +250,6 @@ in {
         WorkingDirectory = proxyHome;
       };
       Install.WantedBy = ["default.target"];
-    };
-
-    systemd.user.services.cli-proxy-api-refresh = lib.mkIf (pkgs.stdenv.isLinux && config.my.aiProxy.enable) {
-      Unit.Description = "Refresh CLIProxyAPI ai-proxy models";
-      Service = {
-        Type = "oneshot";
-        ExecStart = "${proxyConfigRefresh}/bin/cli-proxy-api-refresh";
-        WorkingDirectory = proxyHome;
-      };
-    };
-
-    systemd.user.timers.cli-proxy-api-refresh = lib.mkIf (pkgs.stdenv.isLinux && config.my.aiProxy.enable) {
-      Unit.Description = "Periodically refresh CLIProxyAPI ai-proxy models";
-      Timer = {
-        OnBootSec = "0s";
-        OnUnitActiveSec = "${toString aiProxyRefreshInterval}s";
-        Persistent = true;
-      };
-      Install.WantedBy = ["timers.target"];
     };
   };
 }

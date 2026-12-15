@@ -6,8 +6,7 @@
 }: let
   palette = import ../../../../../themes/one-dark.nix;
   hex = color: "#${color}";
-  defaultModel = config.my.codex.defaultModel;
-  reasoningEffort = config.programs.codex.settings.model_reasoning_effort;
+  inherit (config.my.models) reasoningEffort;
   settingsScript =
     pkgs.runCommand "t3code-settings.py" {
       nativeBuildInputs = [pkgs.python3];
@@ -34,7 +33,7 @@
   };
   defaultModelSelection = {
     instanceId = "codex";
-    model = defaultModel;
+    model = config.my.models.coordinator;
   };
 
   t3Home = "${config.home.homeDirectory}/.t3";
@@ -157,6 +156,8 @@
   };
   theme = pkgs.writeText "t3code-one-dark.json" (builtins.toJSON themeDefinition);
 in {
+  imports = [../ai-tools.nix];
+
   config = {
     # Also opt out on hosts managed only by Home Manager.
     home.sessionVariables.T3CODE_TELEMETRY_ENABLED = "false";

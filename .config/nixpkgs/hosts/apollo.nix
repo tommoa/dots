@@ -37,7 +37,10 @@
       "base"
       "desktop"
       "development"
-      "development/cli-proxy-api/personal"
+      "development/cli-proxy-api"
+      "development/ai-tools/codex"
+      "development/ai-tools/opencode"
+      "development/ai-tools/t3code"
       "mail"
       "obsidian"
       "secrets/ai"
@@ -52,7 +55,6 @@
 
     targets.darwin.copyApps.enable = false;
     targets.darwin.linkApps.enable = true;
-    my.opencode.enableCursor = true;
 
     programs.t3code.userSettings =
       selectionsFor personalModel

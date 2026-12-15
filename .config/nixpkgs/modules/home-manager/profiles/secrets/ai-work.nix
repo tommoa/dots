@@ -4,6 +4,7 @@
   lib,
   ...
 }: let
+  proxy = import ../development/ai-tools/ai-proxy.nix config.home.homeDirectory;
   aiKey = pkgs.writeShellApplication {
     name = "ai-key";
     runtimeInputs = with pkgs; [
@@ -36,7 +37,7 @@ in {
   age.secrets = {
     litellm-key = {
       file = "${config.my.secretsPath}/ai/litellm.age";
-      path = "${config.home.homeDirectory}/.config/ai-keys/litellm";
+      path = proxy.keyFile;
       symlink = false;
     };
     ai-proxy-api-key = {
@@ -51,7 +52,7 @@ in {
   ];
 
   home.file = {
-    ".codex/codex-api-key-helper" = {
+    ".codex/codex-api-key-helper" = lib.mkIf config.programs.codex.enable {
       force = true;
       source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.local/bin/ai_tool_wrapper.py";
     };
@@ -63,7 +64,7 @@ in {
 
   # Share the corporate AI proxy key with CLI tools.
   programs.zsh.initContent = ''
-    [ -f ~/.config/ai-keys/litellm ] && export LITELLM_API_KEY="$(cat ~/.config/ai-keys/litellm)"
+    [ -f ${lib.escapeShellArg proxy.keyFile} ] && export ${proxy.apiKeyEnv}="$(cat ${lib.escapeShellArg proxy.keyFile})"
   '';
 
   my.aiTools = {
@@ -71,19 +72,12 @@ in {
     provider = lib.mkDefault "litellm";
   };
 
-  my.aiProxy = {
-    enable = true;
-    baseUrl = "https://ai-proxy.infra.corp.arista.io";
-    apiKeyEnv = "LITELLM_API_KEY";
-    keyFile = "${config.home.homeDirectory}/.config/ai-keys/litellm";
-  };
-
-  programs.codex.settings = {
+  programs.codex.settings = lib.mkIf config.programs.codex.enable {
     # The work AI proxy is a LiteLLM deployment.
     model_provider = lib.mkIf (config.my.aiTools.provider == "litellm") "ai_proxy";
     model_providers.ai_proxy = {
       name = "Arista AI Proxy";
-      base_url = "${config.my.aiProxy.baseUrl}/";
+      base_url = "${proxy.baseUrl}/";
       auth = {
         command = "${config.home.homeDirectory}/.codex/codex-api-key-helper";
         timeout_ms = 5000;
