@@ -12,7 +12,7 @@ NIX_FLAGS="--extra-experimental-features nix-command --extra-experimental-featur
 # package-local resources that are refreshed alongside the flake.
 FLAKE_DIR="${HOME}/.config/nixpkgs"
 DEFAULT_EXCLUDED_INPUTS="obsidian-headless"
-PSEUDO_INPUTS="arista-browser-extension obsidian-headless"
+PSEUDO_INPUTS="arista-browser-extension cursor-opencode-provider obsidian-headless"
 
 # Dash does not implement Bash's $'...' quoting.  printf also gives these
 # values the same escape sequences when the script is run by /bin/sh.
@@ -340,6 +340,9 @@ pseudo_script() {
         arista-browser-extension)
             printf '%s\n' "${FLAKE_DIR}/packages/arista-browser-extension/update.sh"
             ;;
+        cursor-opencode-provider)
+            printf '%s\n' "${FLAKE_DIR}/packages/cursor-opencode-provider/update.sh"
+            ;;
         obsidian-headless)
             printf '%s\n' "${FLAKE_DIR}/packages/obsidian-headless/update.sh"
             ;;
@@ -408,6 +411,7 @@ update_selected_inputs() {
 update_pseudo_inputs() {
     local pseudo
     local script
+    local status
 
     for pseudo in $SELECTED_PSEUDO_INPUTS; do
         script=$(pseudo_script "$pseudo")
@@ -421,7 +425,15 @@ update_pseudo_inputs() {
                 fi
                 ;;
             *)
-                if ! "$script"; then
+                if "$script"; then
+                    continue
+                else
+                    status=$?
+                fi
+                if [ "$pseudo" = cursor-opencode-provider ] && [ "$status" -eq 75 ] &&
+                    ! list_contains "$EXPLICIT_INCLUDES" "$pseudo"; then
+                    print_warning "Could not refresh '${pseudo}'; keeping the current pin"
+                else
                     print_error "Failed to update pseudo-input '${pseudo}'"
                     exit 1
                 fi
@@ -483,6 +495,8 @@ By default, these resources are excluded: ${DEFAULT_EXCLUDED_INPUTS}
 Smart exclusions also skip nix-darwin inputs on Linux and zen-browser for
 server configurations.
 Pseudo-inputs are refreshed by their package-local updater scripts.
+If the Cursor plugin registry lookup fails, automatic updates keep the current
+pin. An explicit --cursor-opencode-provider request fails instead.
 The Arista Browser Extension signs and publishes an unlisted AMO version, so it
 is never selected by --all. Use --arista-browser-extension explicitly for the
 apollo system or toma@work Home Manager configuration on Darwin.
@@ -505,6 +519,7 @@ Examples:
   $0 --all --no-llm-agents
   $0 --none
   $0 --none --nixpkgs
+  $0 --none --cursor-opencode-provider
   $0 --none --obsidian-headless
   $0 --none --arista-browser-extension
 EOF

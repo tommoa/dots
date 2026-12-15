@@ -1,7 +1,8 @@
 """Exercise update-nix under sh and Dash with isolated, non-activating commands.
 
 Run with: python3 -m unittest discover -s tests -p 'test_update_nix.py'
-Only jq and the shell are real; Nix, host detection, and all updaters are mocked.
+Nix, host detection, and external services are mocked. Cursor pin tests run the
+real package updater against a fake npm command.
 """
 
 import json
@@ -15,16 +16,20 @@ import unittest
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "update-nix"
+CURSOR_PSEUDO = "cursor-opencode-provider"
+CURSOR_VERSION = "0.10.0"
 INPUTS = [
     "nixpkgs", "nixpkgs-darwin", "nix-darwin", "home-manager",
     "zen-browser", "llm-agents", "fresh-input",
 ]
 PSEUDOS = {
     "arista-browser-extension": "packages/arista-browser-extension/update.sh",
+    "cursor-opencode-provider": "packages/cursor-opencode-provider/update.sh",
     "obsidian-headless": "packages/obsidian-headless/update.sh",
 }
 EXPLICIT_ONLY_PSEUDOS = {"arista-browser-extension"}
 AUTOMATIC_PSEUDOS = set(PSEUDOS) - EXPLICIT_ONLY_PSEUDOS
+DEFAULT_PSEUDOS = AUTOMATIC_PSEUDOS - {"obsidian-headless"}
 
 # The fake metadata deliberately uses a non-default root node and a fresh input
 # absent from the on-disk lock. This catches accidental stale-lock discovery.
@@ -32,10 +37,18 @@ FAKE_COMMAND = r'''
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
+if name == "jq":
+    if "--raw-input" in args:
+        if os.environ["TEST_JQ_FAILURE"] == "interrupt":
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            os.kill(os.getpid(), signal.SIGINT)
+        sys.exit(2)
+    os.execv(os.environ["TEST_REAL_JQ"], [name, *args])
 if name in ("uname", "whoami", "hostname", "ps"):
     values = {
         "uname": os.environ["TEST_SYSTEM"],
@@ -55,6 +68,10 @@ elif name == "bash":
     stage = Path(args[0]).parent.name
 elif name == "update.sh":
     stage = Path(sys.argv[0]).parent.name
+elif name == "npm":
+    stage = "cursor-opencode-provider"
+    assert args == ["view", "--json", "--fetch-retries=0", "--fetch-timeout=10000",
+                    "--", stage + "@latest", "version"], args
 else:
     stage = "activate"
 with open(os.environ["TEST_LOG"], "a") as log:
@@ -78,6 +95,8 @@ elif stage == "eval":
 elif stage == "lock":
     lock = Path(os.environ["HOME"]) / ".config/nixpkgs/flake.lock"
     lock.write_text('{"updated_by_mock": true}\n')
+elif name == "npm":
+    print(os.environ["TEST_NPM_OUTPUT"])
 '''
 
 
@@ -129,6 +148,17 @@ class UpdateNixScenarios:
         path.write_text("#!" + sys.executable + "\n" + FAKE_COMMAND)
         path.chmod(0o755)
 
+    def use_real_cursor_updater(self):
+        updater = Path(PSEUDOS[CURSOR_PSEUDO])
+        shutil.copy2(SCRIPT.parent / updater, self.flake / updater)
+        self.make_command(self.bin / "npm")
+        for name in ("dirname", "mktemp", "cp", "mv", "rm"):
+            (self.bin / name).symlink_to(shutil.which(name))
+        metadata = self.flake / updater.with_name("metadata.json")
+        metadata.write_text(json.dumps({"name": CURSOR_PSEUDO, "version": CURSOR_VERSION}))
+        self.env["TEST_NPM_OUTPUT"] = json.dumps(CURSOR_VERSION)
+        return metadata
+
     def run_script(self, *args, success=True):
         self.log.write_text("")
         self.result = subprocess.run(
@@ -170,7 +200,7 @@ class UpdateNixScenarios:
                 self.assertIn(str(self.flake) + "#arbitrary-host-492", activations[0]["args"])
                 excluded = {"nix-darwin", "nixpkgs-darwin"} if platform == "Linux" else set()
                 self.assertEqual(self.selected_inputs(), set(INPUTS) - excluded)
-                self.assertFalse(set(self.stages()) & set(PSEUDOS))
+                self.assertEqual(set(self.stages()) & set(PSEUDOS), DEFAULT_PSEUDOS)
                 (self.bin / rebuild).unlink()
 
     def test_ssh_server_detection_does_not_depend_on_hostname(self):
@@ -275,6 +305,75 @@ class UpdateNixScenarios:
                         for e in self.events
                     ))
                 self.env["TEST_SYSTEM"] = "Linux"
+
+    def test_default_pseudos_refresh_for_every_home_config(self):
+        for config in ("toma@work", "toma@server"):
+            with self.subTest(config=config):
+                self.run_script("home", config)
+                stages = self.stages()
+                self.assertEqual(set(stages) & set(PSEUDOS), DEFAULT_PSEUDOS)
+                for pseudo in DEFAULT_PSEUDOS:
+                    self.assertEqual(stages.count(pseudo), 1)
+                    self.assertLess(stages.index(pseudo), stages.index("activate"))
+
+    def test_cursor_keeps_pin_and_activates_when_automatic_lookup_fails(self):
+        metadata = self.use_real_cursor_updater()
+        original = metadata.read_text()
+        for flags, failure in (((), "offline"), (("--all",), "malformed")):
+            with self.subTest(flags=flags, failure=failure):
+                self.env["TEST_FAIL"] = CURSOR_PSEUDO if failure == "offline" else ""
+                # A stream of two JSON strings isn't one stable version.
+                self.env["TEST_NPM_OUTPUT"] = '"0.10.1"\n"0.10.2"'
+                output = self.run_script("home", "tommoa@personal", *flags)
+                self.assertIn("keeping the current pin", output)
+                self.assertEqual(metadata.read_text(), original)
+                self.assertEqual(self.stages().count(CURSOR_PSEUDO), 1)
+                self.assertEqual(self.stages()[-1], "activate")
+
+    def test_cursor_stops_activation_when_explicit_lookup_fails(self):
+        metadata = self.use_real_cursor_updater()
+        original = metadata.read_text()
+        self.env["TEST_FAIL"] = CURSOR_PSEUDO
+        output = self.run_script("--all", "--cursor-opencode-provider", success=False)
+        self.assertIn("Failed to update pseudo-input 'cursor-opencode-provider'", output)
+        self.assertEqual(metadata.read_text(), original)
+        self.assertEqual(self.stages()[-1], CURSOR_PSEUDO)
+        self.assertNotIn("activate", self.stages())
+
+    def test_cursor_invalid_local_pin_is_fatal_even_for_automatic_refresh(self):
+        metadata = self.use_real_cursor_updater()
+        metadata.write_text('{"name":"cursor-opencode-provider","version":"0.10.0-beta"}')
+        output = self.run_script(success=False)
+        self.assertIn("Could not read a stable Cursor plugin version", output)
+        self.assertNotIn(CURSOR_PSEUDO, self.stages())
+        self.assertNotIn("activate", self.stages())
+
+    def test_cursor_local_parser_failure_or_interrupt_is_fatal(self):
+        metadata = self.use_real_cursor_updater()
+        original = metadata.read_text()
+        self.env["TEST_REAL_JQ"] = str((self.bin / "jq").resolve())
+        (self.bin / "jq").unlink()
+        self.make_command(self.bin / "jq")
+        for failure in ("system error", "interrupt"):
+            with self.subTest(failure=failure):
+                self.env["TEST_JQ_FAILURE"] = failure
+                output = self.run_script(success=False)
+                self.assertIn("Could not parse the cursor-opencode-provider version with jq", output)
+                self.assertNotIn("keeping the current pin", output)
+                self.assertEqual(metadata.read_text(), original)
+                self.assertEqual(self.stages()[-1], CURSOR_PSEUDO)
+                self.assertNotIn("activate", self.stages())
+
+    def test_cursor_updates_only_when_a_stable_pin_changes(self):
+        metadata = self.use_real_cursor_updater()
+        original = metadata.read_text()
+        flags = ("--none", "--cursor-opencode-provider")
+        self.assertIn("is already at 0.10.0", self.run_script(*flags))
+        self.assertEqual(metadata.read_text(), original)
+
+        self.env["TEST_NPM_OUTPUT"] = '"0.10.1"'
+        self.assertIn("Updated cursor-opencode-provider from 0.10.0 to 0.10.1", self.run_script(*flags))
+        self.assertEqual(json.loads(metadata.read_text()), {"name": CURSOR_PSEUDO, "version": "0.10.1"})
 
     def test_arista_is_explicit_only_even_with_all(self):
         self.env["TEST_SYSTEM"] = "Darwin"
