@@ -104,9 +104,6 @@
 in {
   config = {
     my.aiTools.provider = "cli_proxy_api";
-    # The same local provider serves subscription and corporate models;
-    # work defaults must select the corporate upstream explicitly.
-    my.models.routePrefix = lib.mkIf corporate "ai-proxy/";
     home.packages =
       [
         proxyPackage

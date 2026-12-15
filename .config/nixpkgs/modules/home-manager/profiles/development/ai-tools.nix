@@ -7,10 +7,14 @@
   root = config.my.aiTools.localStateRoot;
   home = config.home.homeDirectory;
 in {
-  imports = [
-    ./ai-tools/models.nix
-    ./ai-tools/skills.nix
-  ];
+  imports = [./ai-tools/skills.nix];
+
+  options.my.models = lib.mkOption {
+    readOnly = true;
+    type = lib.types.attrs;
+    default = import ./ai-tools/models.nix config.my.aiTools.provider;
+    description = "Model IDs for the routes exposed by the primary provider";
+  };
 
   options.my.aiTools = {
     localStateRoot = lib.mkOption {

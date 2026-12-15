@@ -13,10 +13,13 @@
     shell = pkgs.zsh;
   };
 
-  home-manager.users.toma = {config, ...}: let
-    personalModel = config.my.models.personal.subagent;
-    # This host's active profile is work, so its routed subagent is corporate.
-    workModel = config.my.models.subagent;
+  home-manager.users.toma = {
+    config,
+    pkgs,
+    ...
+  }: let
+    inherit (config.my.models) personal work;
+    checkout = "docs/mm";
     # T3 project ID for /Users/toma/docs/mm, obtained from its project list.
     # Re-check this binding if the project is re-added or T3 state is migrated.
     mmProjectId = "1db5574f-e379-4e68-8020-b56fbd2c30c3";
@@ -56,10 +59,30 @@
     targets.darwin.copyApps.enable = false;
     targets.darwin.linkApps.enable = true;
 
+    # Only the main checkout gets corporate defaults. Both clients still use
+    # the same local CLIProxyAPI provider as the personal configuration.
+    programs.git.ignores = [".codex/config.toml" ".opencode/opencode.jsonc"];
+    programs.codex.settings.projects."${config.home.homeDirectory}/${checkout}".trust_level = "trusted";
+    home.file."${checkout}/.codex/config.toml".source = (pkgs.formats.toml {}).generate "mm-codex.toml" {
+      model = work.coordinator;
+      review_model = work.coordinator;
+      agents.default_subagent_model = work.subagent;
+    };
+    home.file."${checkout}/.opencode/opencode.jsonc".text = builtins.toJSON {
+      model = "${config.my.aiTools.provider}/${work.coordinator}";
+    };
+
     programs.t3code.userSettings =
-      selectionsFor personalModel
+      selectionsFor personal.subagent
       // {
-        projectSettingsOverrides.${mmProjectId} = selectionsFor workModel;
+        projectSettingsOverrides.${mmProjectId} =
+          selectionsFor work.subagent
+          // {
+            defaultModelSelection = {
+              instanceId = "codex";
+              model = work.coordinator;
+            };
+          };
       };
   };
 }

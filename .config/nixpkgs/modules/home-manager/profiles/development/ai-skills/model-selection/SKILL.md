@@ -7,17 +7,15 @@ description: >-
 
 # Model Selection
 
-Profile: **@profile@**. Prefer the cheapest model that reliably finishes the task.
+Check the parent's actual provider and model, including any manual override.
+Prefer its route when delegating. Keep an existing coordinator's model and
+effort. Use @reasoning-effort@ effort for new agents.
 
-- Ordinary subagent: `@subagent-model@`, @reasoning-effort@ effort.
-- New coordinator (directs subagents and integrates their results; a hard task
-  alone does not qualify): `@coordinator-model@`, @reasoning-effort@ effort.
-- Keep an existing coordinator's model and effort. Never select or retain Astra.
-- Use only IDs and options the harness lists; never invent or silently
-  substitute them.
-- Keep delegated work on the parent's provider unless the user asks otherwise,
-  and proprietary data on approved work providers.
-- Use other models only when the user asks. Ask when the role, model, effort or
-  provider is unclear, or the default may not finish the task; reuse settled
-  decisions.
-@provider-guidance@
+Use the subagent model for ordinary work. A coordinator directs other agents
+and integrates their results.
+
+@routes@
+
+@delegation@
+Use only model IDs and options the client offers. If the route is unclear or
+the requested model is unavailable, ask rather than silently substituting it.

@@ -11,75 +11,46 @@
     policy:
       allow_implicit_invocation: false
   '';
-  # Each section starts with a blank line so an empty guidance string leaves
-  # the template's trailing newline intact.
-  section = text: "\n" + text;
-  # Only work machines enable the corporate AI proxy alongside CLIProxyAPI.
-  routesGuidance = section ''
-    ## Routes
-
-    On CLIProxyAPI, IDs containing `ai-proxy/` are corporate; others are
-    personal subscriptions, for personal tasks only. A subagent matches its
-    parent's route, but work never runs on a personal subscription. Check the
-    session's actual model, not the configured default.
-  '';
-  liteLLMGuidance = section ''
-    ## Provider
-
-    LiteLLM is the default model provider for this work profile.
-  '';
-  cursorGuidance = section ''
-    ## Cursor
-
-    Use Cursor for work tasks only. If the available tools cannot select the
-    requested delegate model, ask once per session how to delegate.
-  '';
-  cursorViaT3Guidance = lib.optionalString cursorViaT3Enabled (section ''
-    ## Cursor via T3
-
-    When delegating to Cursor and the T3 delegation tools are available,
-    use `delegate_task` on the `cursor` instance with IDs and options from
-    `orchestrator_capabilities`: Haiku with `thinking: true` and
-    `reasoning_effort: high`, Opus with `effort: high`.
-  '');
-  opencodeCursorGuidance = lib.optionalString (config.my.aiTools.profile == "work") (section ''
-    ## Cursor in OpenCode
-
-    Cursor is an additional provider for work tasks only. On a Cursor route,
-    prefer `cursor/${models.cursor.subagent}` for ordinary subagents and
-    `cursor/${models.cursor.coordinator}` for new coordinators. Confirm model
-    IDs and exact variant labels with OpenCode's models tool. When the user
-    explicitly asks for a model or variant, use `provider/model#variant` with
-    OpenCode's `subagent` tool if available. Cursor's native Task bridge does
-    not pass through model or effort overrides.
-  '');
-  modelSelectionSkill = {
-    guidance,
-    roles,
-  }:
+  corporate = config.my.aiTools.profile == "work";
+  modelSelectionSkill = client: let
+    opencode = client == "opencode";
+    prefix = lib.optionalString opencode "${provider}/";
+    personal = provider == "cli_proxy_api" && client != "cursor";
+    cursor = cursorViaT3Enabled || (opencode && corporate);
+    route = name: prefix: roles: "- ${name}: subagent `${prefix}${roles.subagent}`, coordinator `${prefix}${roles.coordinator}`.";
+    routes = lib.concatStringsSep "\n" (
+      lib.optional personal (route "Personal" prefix models.personal)
+      ++ lib.optional corporate (route "Corporate" prefix models.work)
+      ++ lib.optional cursor (route "Cursor" (lib.optionalString opencode "cursor/") models.cursor)
+    );
+    delegation =
+      lib.optionalString personal ''
+        - Use personal subscriptions only for personal tasks. A personal parent
+          may delegate only to personal models.
+      ''
+      + lib.optionalString (corporate && provider == "cli_proxy_api") ''
+        - CLIProxyAPI models with `ai-proxy/` are corporate; others are personal.
+          A manual model change may leave the subagent default on the old route.
+          Select the correct route explicitly or ask if the tool cannot do so.
+      ''
+      + lib.optionalString cursor ''
+        - Corporate and Cursor parents may delegate to each other for work.
+          Never send work to a personal model.
+      ''
+      + lib.optionalString (opencode && cursor) ''
+        - Use OpenCode's `subagent` tool with `provider/model#variant` for explicit
+          overrides. Cursor's native Task bridge does not pass overrides through.
+      ''
+      + lib.optionalString cursorViaT3Enabled ''
+        - In T3, use `delegate_task` with the instance IDs and options reported by
+          `orchestrator_capabilities`. For Cursor, use Haiku with `thinking: true`
+          and `reasoning_effort: high`, or Opus with `effort: high`.
+      '';
+  in
     builtins.replaceStrings
-    ["@profile@" "@subagent-model@" "@coordinator-model@" "@reasoning-effort@" "@provider-guidance@\n"]
-    [config.my.aiTools.profile roles.subagent roles.coordinator models.reasoningEffort guidance]
+    ["@reasoning-effort@" "@routes@" "@delegation@"]
+    [models.reasoningEffort routes delegation]
     (builtins.readFile ../ai-skills/model-selection/SKILL.md);
-  # OpenCode lists models under their provider ID; Codex does not.
-  harnessSkill = providerPrefix: extraGuidance:
-    modelSelectionSkill {
-      guidance =
-        lib.optionalString (models.routePrefix != "") routesGuidance
-        + lib.optionalString (provider == "litellm") liteLLMGuidance
-        + cursorViaT3Guidance
-        + extraGuidance;
-      roles = {
-        coordinator = providerPrefix + models.coordinator;
-        subagent = providerPrefix + models.subagent;
-      };
-    };
-  cursorModelSelectionSkill = modelSelectionSkill {
-    guidance = cursorGuidance + cursorViaT3Guidance;
-    roles = models.cursor;
-  };
-  codexModelSelectionSkill = harnessSkill "" "";
-  opencodeModelSelectionSkill = harnessSkill "${provider}/" opencodeCursorGuidance;
   sharedSkillSources = {
     api-design-evaluation = ../ai-skills/api-design-evaluation;
     architectural-decision-record = ../ai-skills/architectural-decision-record;
@@ -101,9 +72,9 @@
   # Provider guidance depends on both the harness and the integrations enabled
   # on this machine; the model and effort policy remains shared.
   skillSourcesByHarness = {
-    codex = withModelSelection codexModelSelectionSkill;
-    cursor = withModelSelection (pkgs.writeTextDir "SKILL.md" cursorModelSelectionSkill);
-    opencode = withModelSelection opencodeModelSelectionSkill;
+    codex = withModelSelection (modelSelectionSkill "codex");
+    cursor = withModelSelection (pkgs.writeTextDir "SKILL.md" (modelSelectionSkill "cursor"));
+    opencode = withModelSelection (modelSelectionSkill "opencode");
   };
   # Multi-round loops require explicit invocation in both Codex and Cursor.
   # Both harnesses can consume the same directory with their own metadata.
