@@ -4,10 +4,11 @@
   lib,
   ...
 }: let
+  provider = config.my.aiTools.provider;
   providerID =
-    if config.my.opencode.provider == "cli-proxy-api"
+    if provider == "cli-proxy-api"
     then "cli_proxy_api"
-    else config.my.opencode.provider;
+    else provider;
   # ChatGPT goes through the configured provider, never direct.
   enabledProviders = lib.optional (providerID != "none") providerID;
   retiredIntegrations = lib.filter (id: !(lib.elem id enabledProviders)) [
@@ -41,7 +42,7 @@
         --run ${lib.escapeShellArg "${pkgs.coreutils}/bin/mkdir -p -m 700 ${lib.escapeShellArgs (builtins.attrValues localPaths)}"}
     '';
   };
-  opencodeLiteLLMEnabled = config.my.opencode.enable && config.my.opencode.provider == "litellm";
+  opencodeLiteLLMEnabled = config.my.opencode.enable && provider == "litellm";
   opencodeLiteLLMSource = pkgs.runCommandLocal "opencode-litellm" {} ''
     mkdir -p "$out/opencode/litellm" "$out/ai-providers"
     cp -R ${../opencode/litellm}/. "$out/opencode/litellm/"
@@ -79,14 +80,9 @@ in {
     enable = lib.mkOption {
       type = lib.types.bool;
       # Without a provider, OpenCode has no approved route to ChatGPT.
-      default = config.my.opencode.provider != "none";
-      defaultText = lib.literalExpression ''config.my.opencode.provider != "none"'';
+      default = provider != "none";
+      defaultText = lib.literalExpression ''config.my.aiTools.provider != "none"'';
       description = "Enable the opencode package to be installed";
-    };
-    provider = lib.mkOption {
-      type = lib.types.enum ["none" "litellm" "cli-proxy-api"];
-      default = "none";
-      description = "Custom model provider for OpenCode";
     };
   };
   config = {

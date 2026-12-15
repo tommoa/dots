@@ -119,8 +119,7 @@ in {
 
   config = {
     # The direct provider remains available on work hosts without CLIProxyAPI.
-    my.opencode.provider = "cli-proxy-api";
-    my.pi.provider = "cli-proxy-api";
+    my.aiTools.provider = "cli-proxy-api";
     # Request routing and pooled usage reporting are separate T3 integrations.
     programs.t3code.userSettings.usageLimitSources.cli-proxy-api = {
       kind = "cliproxy";
@@ -192,7 +191,7 @@ in {
     '';
 
     programs.codex.settings = {
-      model_provider = "cli_proxy_api";
+      model_provider = lib.mkIf (config.my.aiTools.provider == "cli-proxy-api") "cli_proxy_api";
       model_providers.cli_proxy_api = {
         name = "CLIProxyAPI (subscriptions + ai-proxy)";
         base_url = "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v1";
@@ -204,7 +203,7 @@ in {
       };
     };
 
-    programs.opencode.settings.plugins = lib.mkIf (config.my.opencode.provider == "cli-proxy-api") [
+    programs.opencode.settings.plugins = lib.mkIf (config.my.aiTools.provider == "cli-proxy-api") [
       {
         package = "${opencodeProxySource}/opencode/cli-proxy-api";
         options = {
@@ -212,7 +211,7 @@ in {
         };
       }
     ];
-    programs.opencode.settings.providers.cli_proxy_api = lib.mkIf (config.my.opencode.provider == "cli-proxy-api") {
+    programs.opencode.settings.providers.cli_proxy_api = lib.mkIf (config.my.aiTools.provider == "cli-proxy-api") {
       package = "@opencode/ai/providers/openai/responses";
       name =
         if config.my.aiProxy.enable

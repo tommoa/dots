@@ -4,21 +4,7 @@
   config,
   ...
 }: let
-  opencodeAIProxyAvailable =
-    config.my.opencode.enable
-    && config.my.aiProxy.enable
-    && config.my.opencode.provider == "cli-proxy-api";
-  opencodeLiteLLMEnabled = config.my.opencode.enable && config.my.opencode.provider == "litellm";
-  piLiteLLMEnabled = config.my.pi.enable && config.my.pi.provider == "litellm";
-  piAIProxyAvailable =
-    config.my.pi.enable
-    && config.my.aiProxy.enable
-    && config.my.pi.provider == "cli-proxy-api";
-  codexAIProxyAvailable =
-    config.my.aiProxy.enable
-    && (config.programs.codex.settings.model_provider or null) == "cli_proxy_api";
-  # The work AI proxy is a LiteLLM deployment.
-  codexLiteLLMEnabled = (config.programs.codex.settings.model_provider or null) == "ai_proxy";
+  provider = config.my.aiTools.provider;
   models = config.my.models;
   codexNoImplicitInvocationPolicy = pkgs.writeText "codex-skill-openai.yaml" ''
     policy:
@@ -65,22 +51,18 @@
     [config.my.aiTools.profile roles.subagent roles.coordinator models.reasoningEffort guidance]
     (builtins.readFile ../ai-skills/model-selection/SKILL.md);
   # OpenCode and Pi list models under their provider ID; Codex does not.
-  harnessSkill = {
-    providerPrefix,
-    corporateRoute,
-    liteLLM,
-  }:
+  harnessSkill = providerPrefix:
     modelSelectionSkill {
       guidance =
-        lib.optionalString corporateRoute routesGuidance
-        + lib.optionalString liteLLM liteLLMGuidance
+        lib.optionalString (models.routePrefix != "") routesGuidance
+        + lib.optionalString (provider == "litellm") liteLLMGuidance
         + cursorViaT3Guidance;
       roles = {
         coordinator = providerPrefix + models.coordinator;
         subagent = providerPrefix + models.subagent;
       };
     };
-  harnessPrefix = provider:
+  providerPrefix =
     if provider == "cli-proxy-api"
     then "cli_proxy_api/"
     else "${provider}/";
@@ -88,21 +70,9 @@
     guidance = cursorGuidance;
     roles = models.cursor;
   };
-  codexModelSelectionSkill = harnessSkill {
-    providerPrefix = "";
-    corporateRoute = codexAIProxyAvailable;
-    liteLLM = codexLiteLLMEnabled;
-  };
-  opencodeModelSelectionSkill = harnessSkill {
-    providerPrefix = harnessPrefix config.my.opencode.provider;
-    corporateRoute = opencodeAIProxyAvailable;
-    liteLLM = opencodeLiteLLMEnabled;
-  };
-  piModelSelectionSkill = harnessSkill {
-    providerPrefix = harnessPrefix config.my.pi.provider;
-    corporateRoute = piAIProxyAvailable;
-    liteLLM = piLiteLLMEnabled;
-  };
+  codexModelSelectionSkill = harnessSkill "";
+  opencodeModelSelectionSkill = harnessSkill providerPrefix;
+  piModelSelectionSkill = harnessSkill providerPrefix;
   sharedSkillSources = {
     api-design-evaluation = ../ai-skills/api-design-evaluation;
     architectural-decision-record = ../ai-skills/architectural-decision-record;

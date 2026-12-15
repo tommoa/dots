@@ -66,8 +66,10 @@ in {
     [ -f ~/.config/ai-keys/litellm ] && export LITELLM_API_KEY="$(cat ~/.config/ai-keys/litellm)"
   '';
 
-  my.pi.provider = lib.mkDefault "litellm";
-  my.opencode.provider = lib.mkDefault "litellm";
+  my.aiTools = {
+    profile = "work";
+    provider = lib.mkDefault "litellm";
+  };
 
   my.aiProxy = {
     enable = true;
@@ -76,11 +78,9 @@ in {
     keyFile = "${config.home.homeDirectory}/.config/ai-keys/litellm";
   };
 
-  my.aiTools.profile = "work";
-
   programs.codex.settings = {
-    # Without CLIProxyAPI, Codex would otherwise fall back to direct OpenAI.
-    model_provider = lib.mkDefault "ai_proxy";
+    # The work AI proxy is a LiteLLM deployment.
+    model_provider = lib.mkIf (config.my.aiTools.provider == "litellm") "ai_proxy";
     model_providers.ai_proxy = {
       name = "Arista AI Proxy";
       base_url = "${config.my.aiProxy.baseUrl}/";

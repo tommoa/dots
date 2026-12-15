@@ -17,6 +17,15 @@
       default = "personal";
       description = "Whether this machine does work or personal AI tasks; work selects work models and permits work-only tools such as Cursor";
     };
+    provider = lib.mkOption {
+      type = lib.types.enum ["none" "litellm" "cli-proxy-api"];
+      default = "none";
+      description = ''
+        Model provider shared by Codex, OpenCode and Pi. `none` leaves Codex on
+        its direct login and disables OpenCode and Pi by default; the module
+        implementing the selected provider configures each harness.
+      '';
+    };
   };
 
   config = {

@@ -4,10 +4,11 @@
   lib,
   ...
 }: let
+  provider = config.my.aiTools.provider;
   providerID =
-    if config.my.pi.provider == "cli-proxy-api"
+    if provider == "cli-proxy-api"
     then "cli_proxy_api"
-    else config.my.pi.provider;
+    else provider;
   # Old desktop processes can retain these after their shell exports disappear.
   # Pi discovers providers from its environment independently of enabledModels.
   retiredEnvironment = [
@@ -56,16 +57,11 @@ in {
     enable = lib.mkOption {
       type = lib.types.bool;
       # Without a provider, Pi falls back to direct ChatGPT.
-      default = config.my.pi.provider != "none";
-      defaultText = lib.literalExpression ''config.my.pi.provider != "none"'';
+      default = provider != "none";
+      defaultText = lib.literalExpression ''config.my.aiTools.provider != "none"'';
       description = "Enable the pi coding-agent package";
     };
     package = lib.mkPackageOption pkgs "pi-coding-agent" {};
-    provider = lib.mkOption {
-      type = lib.types.enum ["none" "litellm" "cli-proxy-api"];
-      default = "none";
-      description = "Custom model provider for Pi";
-    };
   };
   config = {
     assertions = [
@@ -75,7 +71,7 @@ in {
       }
     ];
     home.packages = lib.optionals config.my.pi.enable [piLauncher];
-    home.file = lib.mkIf (config.my.pi.enable && config.my.pi.provider != "none") {
+    home.file = lib.mkIf (config.my.pi.enable && provider != "none") {
       ".pi/agent/settings.json".source = (pkgs.formats.json {}).generate "pi-coding-agent-settings.json" ({
           extensions = [piLiteLLMProviderDir];
           defaultProvider = providerID;
@@ -85,7 +81,7 @@ in {
           enabledModels = ["${providerID}/**"];
         }
         // (
-          if config.my.pi.provider == "cli-proxy-api"
+          if provider == "cli-proxy-api"
           then {
             cliProxyProvider.baseUrl = "http://127.0.0.1:${toString config.my.cliProxyApi.port}/v1";
           }
