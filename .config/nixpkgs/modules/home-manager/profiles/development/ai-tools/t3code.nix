@@ -8,8 +8,6 @@
   hex = color: "#${color}";
   defaultModel = config.my.codex.defaultModel;
   reasoningEffort = config.programs.codex.settings.model_reasoning_effort;
-  localStateEnabled = config.my.aiTools.localStateRoot != null;
-  localHome = "${config.my.aiTools.localStateRoot}/.t3";
   settingsScript =
     pkgs.runCommand "t3code-settings.py" {
       nativeBuildInputs = [pkgs.python3];
@@ -17,17 +15,6 @@
       cp ${./t3code-settings.py} "$out"
       T3CODE_SETTINGS="$out" python3 ${../../../../../tests/test_t3code_settings.py} -v
     '';
-  localBootstrap = pkgs.writeShellApplication {
-    name = "t3code-local-bootstrap";
-    runtimeInputs = [pkgs.python3];
-    # The shared pointer avoids a closure cycle: managed settings name the
-    # wrapped provider executables, which depend on this bootstrap.
-    text = ''
-      exec python3 ${settingsScript} --bootstrap \
-        ${lib.escapeShellArg "${localHome}/userdata"} \
-        ${lib.escapeShellArg "${config.xdg.configHome}/t3code/managed-settings.json"}
-    '';
-  };
   t3code = pkgs.t3code.override {
     # Both launchers use Home Manager's provider binaries and their wrappers.
     providerPackages = [config.home.profileDirectory];
@@ -42,11 +29,7 @@
     postBuild = ''
       wrapProgram "$out/bin/t3" \
         --prefix PATH : ${lib.escapeShellArg (lib.makeBinPath t3code.providerPackages)} \
-        --set-default T3CODE_TELEMETRY_ENABLED false \
-        ${lib.optionalString localStateEnabled ''
-        --set T3CODE_HOME ${lib.escapeShellArg localHome} \
-        --run ${lib.escapeShellArg "${localBootstrap}/bin/t3code-local-bootstrap"}
-      ''}
+        --set-default T3CODE_TELEMETRY_ENABLED false
     '';
   };
   defaultModelSelection = {
@@ -54,10 +37,7 @@
     model = defaultModel;
   };
 
-  t3Home =
-    if localStateEnabled
-    then localHome
-    else "${config.home.homeDirectory}/.t3";
+  t3Home = "${config.home.homeDirectory}/.t3";
   serviceLogDir = "${t3Home}/userdata/logs";
   # Services don't inherit login shell startup, so expose the same tool
   # directories a login shell would for provider CLIs and their helpers.
@@ -176,21 +156,11 @@
     };
   };
   theme = pkgs.writeText "t3code-one-dark.json" (builtins.toJSON themeDefinition);
-  managedSettings = pkgs.writeText "t3code-managed-settings.json" (builtins.toJSON {
-    inherit (config.programs.t3code) userSettings clientSettings;
-    modelSettings = modelSettingsValue;
-    theme = themeDefinition;
-  });
 in {
   config = {
-    my.aiTools.localStatePaths = lib.mkIf (localStateEnabled && config.programs.t3code.enable) {
-      "${config.home.homeDirectory}/.t3" = localHome;
-    };
     # Also opt out on hosts managed only by Home Manager.
     home.sessionVariables.T3CODE_TELEMETRY_ENABLED = "false";
     systemd.user.sessionVariables.T3CODE_TELEMETRY_ENABLED = lib.mkIf pkgs.stdenv.isLinux "false";
-    home.sessionVariables.T3CODE_HOME = lib.mkIf (localStateEnabled && config.programs.t3code.enable) localHome;
-    home.packages = lib.optional (localStateEnabled && config.programs.t3code.enable) localBootstrap;
     programs.t3code = {
       enable = lib.mkDefault true;
       package = cliPackage;
@@ -237,24 +207,12 @@ in {
     # Merge desktop preferences, normalize legacy client settings, and merge model
     # arrays before Home Manager merges ordinary preferences. Close the desktop
     # first to avoid its cached settings overwriting activation's changes.
-    home.activation.t3codeSettingsCompatibility = lib.mkIf (config.programs.t3code.enable && !localStateEnabled) (lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
+    home.activation.t3codeSettingsCompatibility = lib.mkIf config.programs.t3code.enable (lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
       run ${lib.getExe pkgs.python3} ${settingsScript} "$HOME/.t3/userdata" ${modelSettings}
     '');
 
-    # Home Manager's upstream module always merges into ~/.t3 on activation.
-    # For shared homes, publish an immutable baseline instead and let each
-    # container apply it once, preserving runtime edits between generations.
-    xdg.configFile."t3code/managed-settings.json" = lib.mkIf (config.programs.t3code.enable && localStateEnabled) {
-      source = managedSettings;
-    };
-    home.activation.t3codeLocalSettings = lib.mkIf (localStateEnabled && config.programs.t3code.enable) (lib.hm.dag.entryAfter ["linkGeneration"] ''
-      run ${localBootstrap}/bin/t3code-local-bootstrap
-    '');
-    home.activation.t3codeSettingsActivation = lib.mkIf localStateEnabled (lib.mkForce (lib.hm.dag.entryAfter [] ""));
-    home.activation.t3codeClientSettingsActivation = lib.mkIf localStateEnabled (lib.mkForce (lib.hm.dag.entryAfter [] ""));
-
     # T3 rejects symlinked themes. Publish a regular file atomically instead.
-    home.activation.t3codeTheme = lib.mkIf (config.programs.t3code.enable && !localStateEnabled) (lib.hm.dag.entryAfter ["writeBoundary"] ''
+    home.activation.t3codeTheme = lib.mkIf config.programs.t3code.enable (lib.hm.dag.entryAfter ["writeBoundary"] ''
       theme_dir="$HOME/.t3/userdata/themes"
       run mkdir -p "$theme_dir"
       run install -m 644 ${theme} "$theme_dir/.one-dark.json.tmp"

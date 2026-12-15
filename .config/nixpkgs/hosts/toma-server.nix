@@ -1,6 +1,6 @@
 # Home Manager settings shared by the toma-* work servers.
 {pkgs, ...}: {
-  # The full development profile adds C/C++ tools that would shadow work tools.
+  # The full development profile adds T3 Code and would shadow the work C/C++ tools.
   imports = map (profile: ../modules/home-manager/profiles/${profile}.nix) [
     "base"
     "development/ai-tools"
