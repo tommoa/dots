@@ -16,22 +16,14 @@
   };
   notifyAccounts = lib.filterAttrs (_: account: account.enable && account.imapnotify.enable) config.accounts.email.accounts;
   logDir = "${config.home.homeDirectory}/.local/state/imapnotify";
-  # Match Home Manager's imapnotify service names when extending its agents.
-  safeName = lib.replaceStrings ["@" ":" "\\" "[" "]"] ["-" "-" "-" "" ""];
 in {
-  # Import account and program configurations
   imports = [
+    ./mail/accounts.nix
     ./mail/aerc.nix
     ./mail/notmuch.nix
-    ./mail/accounts/personal.nix
-    ./mail/accounts/work.nix
-    ./mail/accounts/tommoa.nix
-    ./mail/accounts/shared.nix
     ./secrets/mail-encryption.nix
   ];
 
-  # Account modules use these commands as argv lists, so runtime secret paths
-  # never pass through Home Manager's string-to-argv splitting.
   _module.args.mailRuntime = mailRuntime;
 
   home.packages = with pkgs; [
@@ -40,15 +32,11 @@ in {
     w3m-images # HTML email viewing in aerc
   ];
 
-  # Configure base maildir path
   accounts.email.maildirBasePath = ".mail";
 
-  # Enable mbsync with home-manager
   programs.mbsync = {
     enable = true;
-    package = pkgs.isync.override {
-      withCyrusSaslXoauth2 = true;
-    };
+    package = pkgs.isync.override {withCyrusSaslXoauth2 = true;};
   };
 
   # Git send-email uses the SMTP transport from this mail profile.
@@ -57,14 +45,8 @@ in {
     annotate = true;
   };
 
-  # Enable msmtp with home-manager
-  programs.msmtp = {
-    enable = true;
-  };
-
+  programs.msmtp.enable = true;
   programs.gpg.enable = true;
-
-  # Enable imapnotify service for automatic mail sync
   services.imapnotify.enable = true;
 
   home.file.".config/notmuch/runtime-hooks".source = "${mailRuntime}/libexec/notmuch-hooks";
@@ -78,19 +60,17 @@ in {
 
   # launchd does not inherit shell startup configuration. The packaged commands
   # carry their dependencies; capture startup failures in private, readable logs.
-  launchd.agents = lib.mkIf pkgs.stdenv.isDarwin (lib.mapAttrs' (name: _: let
-    serviceName = "imapnotify-${safeName name}";
-  in
-    lib.nameValuePair serviceName {
+  launchd.agents = lib.mkIf pkgs.stdenv.isDarwin (lib.mapAttrs' (name: _:
+    lib.nameValuePair "imapnotify-${name}" {
       config = {
-        StandardOutPath = "${logDir}/${safeName name}.stdout.log";
-        StandardErrorPath = "${logDir}/${safeName name}.stderr.log";
+        StandardOutPath = "${logDir}/${name}.stdout.log";
+        StandardErrorPath = "${logDir}/${name}.stderr.log";
       };
     })
   notifyAccounts);
 
   systemd.user.services = lib.mkIf pkgs.stdenv.isLinux (lib.mapAttrs' (name: _:
-    lib.nameValuePair "imapnotify-${safeName name}" {
+    lib.nameValuePair "imapnotify-${name}" {
       Unit = {
         After = ["agenix.service"];
         Requires = ["agenix.service"];
