@@ -7,6 +7,7 @@
   ...
 }: let
   cfg = config.my.impermanence;
+  automaticCleanup = cfg.resetRoot && cfg.cleanup.enable;
   btrfsDevice = config.fileSystems."/".device;
   rootSubvolume = "@root";
   blankSubvolume = "@root-blank";
@@ -34,11 +35,6 @@ in {
   imports = [inputs.impermanence.nixosModules.impermanence];
 
   options.my.impermanence = {
-    enable = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-      description = "Enable the persistent mounts and Btrfs root layout.";
-    };
     resetRoot = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -47,7 +43,7 @@ in {
     cleanup.enable = lib.mkEnableOption "validated old-root cleanup after a healthy boot (only while root reset is enabled)";
   };
 
-  config = lib.mkIf cfg.enable {
+  config = {
     # The host supplies the root device; all persistent subvolumes share it.
     fileSystems =
       (lib.mapAttrs (mount: subvolume: {
@@ -148,7 +144,7 @@ in {
 
     # Inspection remains available even when automatic deletion is disabled.
     environment.systemPackages = [cleanup];
-    systemd.services.impermanence-clean-old-roots = lib.mkIf (cfg.cleanup.enable && cfg.resetRoot) {
+    systemd.services.impermanence-clean-old-roots = lib.mkIf automaticCleanup {
       description = "Remove former ephemeral roots after a healthy boot";
       after = ["local-fs.target" "multi-user.target"];
       unitConfig.RequiresMountsFor = builtins.attrNames mounts;
@@ -160,7 +156,7 @@ in {
         TimeoutStartSec = "30min";
       };
     };
-    systemd.timers.impermanence-clean-old-roots = lib.mkIf (cfg.cleanup.enable && cfg.resetRoot) {
+    systemd.timers.impermanence-clean-old-roots = lib.mkIf automaticCleanup {
       description = "Clean former ephemeral roots after boot";
       wantedBy = ["timers.target"];
       timerConfig = {

@@ -17,11 +17,7 @@
     # Zen improved gaming usermode switching in CS2 on this machine.
     boot.kernelPackages = pkgs.linuxPackages_zen;
 
-    my.impermanence = {
-      enable = true;
-      resetRoot = true;
-      cleanup.enable = true;
-    };
+    my.impermanence.cleanup.enable = true;
 
     age.secrets.login-hash.file = ../secrets/misc/login-hash.age;
     users.mutableUsers = false;

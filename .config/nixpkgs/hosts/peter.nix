@@ -16,11 +16,7 @@ in {
     ../modules/nixos/profiles/kanata.nix
   ];
 
-  my.impermanence = {
-    enable = true;
-    resetRoot = true;
-    cleanup.enable = true;
-  };
+  my.impermanence.cleanup.enable = true;
 
   age.secrets.login-hash.file = ../secrets/misc/login-hash.age;
   users.mutableUsers = false;

@@ -16,16 +16,8 @@ supplies the root mount options and the persistent subvolume mounts below;
 remove duplicate declarations for those mounts from generated hardware config.
 
 Import the hardware module, the NixOS base profile and the impermanence profile
-in the host definition. Enable a systemd initrd and start with cleanup disabled:
-
-```nix
-boot.initrd.systemd.enable = true;
-my.impermanence = {
-  enable = true;
-  resetRoot = true;
-  cleanup.enable = false;
-};
-```
+in the host definition and set `boot.initrd.systemd.enable = true`. The profile
+resets the root by default and leaves automatic cleanup disabled until you opt in.
 
 Define the hostname, user and declarative login credentials. Register the host
 in `flake.nix` through `mkNixosConfig`, selecting a suitable Home Manager
@@ -190,8 +182,9 @@ Root snapshots are temporary boot state, not application-data backups.
 
 ## Recovery
 
-Disable cleanup to retain old roots, and disable root reset when inspecting an
-existing root across boots. Before mounting a retained root, stop the timer and
+Set `my.impermanence.cleanup.enable = false` to retain old roots. To inspect an
+existing root across boots, set `my.impermanence.resetRoot = false`, which also
+disables automatic cleanup. Before mounting a retained root, stop the timer and
 hold the cleanup lock for the entire recovery session:
 
 ```sh
