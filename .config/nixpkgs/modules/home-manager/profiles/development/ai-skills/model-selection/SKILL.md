@@ -9,9 +9,9 @@ description: >-
 
 Profile: **@profile@**. Prefer the cheapest model that reliably finishes the task.
 
-- Ordinary subagent: `@subagent-model@`, high effort.
+- Ordinary subagent: `@subagent-model@`, @reasoning-effort@ effort.
 - New coordinator (directs subagents and integrates their results; a hard task
-  alone does not qualify): `@coordinator-model@`, high effort.
+  alone does not qualify): `@coordinator-model@`, @reasoning-effort@ effort.
 - Keep an existing coordinator's model and effort. Never select or retain Astra.
 - Use only IDs and options the harness lists; never invent or silently
   substitute them.

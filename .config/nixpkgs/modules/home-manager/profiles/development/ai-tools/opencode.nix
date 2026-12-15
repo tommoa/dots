@@ -124,7 +124,7 @@ in {
           ])
           retiredIntegrations;
         # An unset default can select a built-in provider such as OpenCode Go.
-        model = "${providerID}/${config.my.codex.defaultModel}";
+        model = "${providerID}/${config.my.models.coordinator}";
         plugins =
           lib.optional opencodeLiteLLMEnabled {
             package = opencodeLiteLLMDir;

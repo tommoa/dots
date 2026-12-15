@@ -76,7 +76,7 @@ in {
     keyFile = "${config.home.homeDirectory}/.config/ai-keys/litellm";
   };
 
-  my.modelSelection.profile = "work";
+  my.aiTools.profile = "work";
 
   programs.codex.settings = {
     # Without CLIProxyAPI, Codex would otherwise fall back to direct OpenAI.

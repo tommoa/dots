@@ -19,6 +19,7 @@
     && (config.programs.codex.settings.model_provider or null) == "cli_proxy_api";
   # The work AI proxy is a LiteLLM deployment.
   codexLiteLLMEnabled = (config.programs.codex.settings.model_provider or null) == "ai_proxy";
+  models = config.my.models;
   codexNoImplicitInvocationPolicy = pkgs.writeText "codex-skill-openai.yaml" ''
     policy:
       allow_implicit_invocation: false
@@ -30,10 +31,10 @@
   routesGuidance = section ''
     ## Routes
 
-    IDs containing `ai-proxy/` are corporate; others are personal subscriptions,
-    for personal tasks only. A subagent matches its parent's route, but work
-    never runs on a personal subscription. Check the session's actual model,
-    not the configured default.
+    On CLIProxyAPI, IDs containing `ai-proxy/` are corporate; others are
+    personal subscriptions, for personal tasks only. A subagent matches its
+    parent's route, but work never runs on a personal subscription. Check the
+    session's actual model, not the configured default.
   '';
   liteLLMGuidance = section ''
     ## Provider
@@ -55,14 +56,13 @@
     Cursor, an approved work provider for work tasks only, is available through
     T3's `delegate_task` (`cursor` instance) when the user asks for it.
   '');
-  modelDefaults = config.my.modelSelection.defaults.${config.my.modelSelection.profile};
   modelSelectionSkill = {
     guidance,
-    defaults,
+    roles,
   }:
     builtins.replaceStrings
-    ["@profile@" "@subagent-model@" "@coordinator-model@" "@provider-guidance@\n"]
-    [config.my.modelSelection.profile defaults.subagentModel defaults.coordinatorModel guidance]
+    ["@profile@" "@subagent-model@" "@coordinator-model@" "@reasoning-effort@" "@provider-guidance@\n"]
+    [config.my.aiTools.profile roles.subagent roles.coordinator models.reasoningEffort guidance]
     (builtins.readFile ../ai-skills/model-selection/SKILL.md);
   # OpenCode and Pi list models under their provider ID; Codex does not.
   harnessSkill = {
@@ -75,9 +75,10 @@
         lib.optionalString corporateRoute routesGuidance
         + lib.optionalString liteLLM liteLLMGuidance
         + cursorViaT3Guidance;
-      defaults =
-        lib.mapAttrs (_: model: providerPrefix + lib.optionalString corporateRoute "ai-proxy/" + model)
-        modelDefaults;
+      roles = {
+        coordinator = providerPrefix + models.coordinator;
+        subagent = providerPrefix + models.subagent;
+      };
     };
   harnessPrefix = provider:
     if provider == "cli-proxy-api"
@@ -85,10 +86,7 @@
     else "${provider}/";
   cursorModelSelectionSkill = modelSelectionSkill {
     guidance = cursorGuidance;
-    defaults = {
-      subagentModel = "claude-haiku-5-5";
-      coordinatorModel = "claude-opus-5-5";
-    };
+    roles = models.cursor;
   };
   codexModelSelectionSkill = harnessSkill {
     providerPrefix = "";
@@ -165,30 +163,6 @@
     )
     (sharedSkillSources // {model-selection = pkgs.writeTextDir "SKILL.md" piModelSelectionSkill;});
 in {
-  options.my.modelSelection = {
-    profile = lib.mkOption {
-      type = lib.types.enum ["personal" "work"];
-      default = "personal";
-      description = "Work or personal model defaults for the skill and harness";
-    };
-    # Keep the generated skill and harness defaults aligned.
-    defaults = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.attrsOf lib.types.str);
-      readOnly = true;
-      default = {
-        work = {
-          subagentModel = "gpt-6-luna";
-          coordinatorModel = "gpt-6.1-sol";
-        };
-        personal = {
-          subagentModel = "gpt-6-luna";
-          coordinatorModel = "gpt-6.2-sol";
-        };
-      };
-      description = "Model defaults shared by generated skills and harness settings";
-    };
-  };
-
   config = {
     my.cursor.skills = lib.mkIf config.my.cursor.enable (skillSourcesByHarness.cursor // explicitSkills);
     home.file = lib.mkMerge [

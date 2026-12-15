@@ -79,8 +79,8 @@ in {
       ".pi/agent/settings.json".source = (pkgs.formats.json {}).generate "pi-coding-agent-settings.json" ({
           extensions = [piLiteLLMProviderDir];
           defaultProvider = providerID;
-          defaultModel = config.my.codex.defaultModel;
-          defaultThinkingLevel = config.programs.codex.settings.model_reasoning_effort;
+          defaultModel = config.my.models.coordinator;
+          defaultThinkingLevel = config.my.models.reasoningEffort;
           # ChatGPT goes through the configured provider, never direct.
           enabledModels = ["${providerID}/**"];
         }

@@ -132,8 +132,8 @@ in {
     enable = lib.mkOption {
       type = lib.types.bool;
       # Cursor is licensed for work use only.
-      default = config.my.modelSelection.profile == "work";
-      defaultText = lib.literalExpression ''config.my.modelSelection.profile == "work"'';
+      default = config.my.aiTools.profile == "work";
+      defaultText = lib.literalExpression ''config.my.aiTools.profile == "work"'';
       description = "Enable Cursor Agent with shared AI skills and plugins";
     };
     package = lib.mkPackageOption pkgs "cursor-agent" {};
@@ -152,7 +152,7 @@ in {
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = config.my.modelSelection.profile == "work";
+        assertion = config.my.aiTools.profile == "work";
         message = "Cursor is licensed for work use only; enable it only with the work profile.";
       }
     ];

@@ -33,7 +33,6 @@
         ${lib.optionalString (config.programs.codex.settings ? model_provider) "--add-flags ${lib.escapeShellArg "-c model_provider=${config.programs.codex.settings.model_provider}"}"}
     '';
   };
-  modelDefaults = config.my.modelSelection.defaults.${config.my.modelSelection.profile};
   codexSubscriptionAccounts = builtins.readFile ../codex-cli-proxy-accounts.sh;
   codexReset = pkgs.writeShellApplication {
     name = "reset-codex";
@@ -69,17 +68,20 @@ in {
   options.my.codex = {
     defaultModel = lib.mkOption {
       type = lib.types.str;
-      default = modelDefaults.coordinatorModel;
+      default = config.my.models.coordinator;
+      defaultText = lib.literalExpression "config.my.models.coordinator";
       description = "The default model for codex to use";
     };
     reviewModel = lib.mkOption {
       type = lib.types.str;
-      default = modelDefaults.coordinatorModel;
+      default = config.my.models.coordinator;
+      defaultText = lib.literalExpression "config.my.models.coordinator";
       description = "The model to use for the /review command";
     };
     subagentModel = lib.mkOption {
       type = lib.types.str;
-      default = modelDefaults.subagentModel;
+      default = config.my.models.subagent;
+      defaultText = lib.literalExpression "config.my.models.subagent";
       description = "The default model for Codex subagents";
     };
   };
@@ -120,7 +122,7 @@ in {
       settings = {
         model = config.my.codex.defaultModel;
         review_model = config.my.codex.reviewModel;
-        model_reasoning_effort = "high";
+        model_reasoning_effort = config.my.models.reasoningEffort;
         # The source-built Nix package does not provide the standalone package
         # layout required by Codex's managed background daemon.
         features.daemon_auto_start = false;
@@ -157,7 +159,7 @@ in {
         };
         agents = {
           default_subagent_model = config.my.codex.subagentModel;
-          default_subagent_reasoning_effort = "high";
+          default_subagent_reasoning_effort = config.my.models.reasoningEffort;
           max_concurrent_threads_per_session = 32;
         };
         # This needs to be disabled for now, as my work proxy rejects reasoning summaries

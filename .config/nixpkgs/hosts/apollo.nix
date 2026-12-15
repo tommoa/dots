@@ -14,9 +14,9 @@
   };
 
   home-manager.users.toma = {config, ...}: let
-    defaults = config.my.modelSelection.defaults;
-    personalModel = defaults.personal.subagentModel;
-    workModel = "ai-proxy/${defaults.work.subagentModel}";
+    personalModel = config.my.models.personal.subagent;
+    # This host's active profile is work, so its routed subagent is corporate.
+    workModel = config.my.models.subagent;
     # T3 project ID for /Users/toma/docs/mm, obtained from its project list.
     # Re-check this binding if the project is re-added or T3 state is migrated.
     mmProjectId = "1db5574f-e379-4e68-8020-b56fbd2c30c3";
