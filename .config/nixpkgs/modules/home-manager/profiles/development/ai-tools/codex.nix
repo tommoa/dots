@@ -87,9 +87,9 @@ in {
       # writable. Include Home Manager's final config and plugin settings.
       ".codex/server-config.toml" = lib.mkIf localStateEnabled {
         source = config.home.file.".codex/config.toml".source;
-        force = true;
       };
-      ".codex/config.toml".force = true;
+      # Only desktops replace the managed link with a writable copy.
+      ".codex/config.toml".force = !localStateEnabled;
       ".tmux-codex.conf".text = ''
         set -g @codex_subscription_usage_segment "#(${codexTmuxSegment}/bin/codex-subscription-usage-tmux)"
       '';

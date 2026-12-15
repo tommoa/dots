@@ -161,10 +161,8 @@ in {
       };
     };
 
-    # Merge desktop preferences, normalize legacy client settings, and merge model
-    # arrays before Home Manager merges ordinary preferences. Close the desktop
-    # first to avoid its cached settings overwriting activation's changes.
-    home.activation.t3codeSettingsCompatibility = lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
+    # Close the desktop first so it cannot write cached settings over these changes.
+    home.activation.t3codeMergeSettings = lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
       run ${lib.getExe pkgs.python3} ${settingsScript} "$HOME/.t3/userdata" ${modelSettings}
     '';
 
@@ -212,14 +210,6 @@ in {
 
     home.activation.t3codePrepareLogDirectory = lib.mkIf pkgs.stdenv.isDarwin (lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
       run mkdir -p ${lib.escapeShellArg serviceLogDir}
-    '');
-
-    home.activation.t3codeRetireSelfInstalledService = lib.mkIf pkgs.stdenv.isLinux (lib.hm.dag.entryBetween ["reloadSystemd"] ["linkGeneration"] ''
-      legacy=${lib.escapeShellArg "${config.xdg.configHome}/systemd/user/t3code.service"}
-      if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
-        run ${pkgs.systemd}/bin/systemctl --user disable --now t3code.service || true
-        run rm -f "$legacy"
-      fi
     '');
   };
 }

@@ -47,7 +47,6 @@
       "development/ai-tools/t3code-desktop"
       "mail"
       "obsidian"
-      "secrets/ai"
       "secrets/ai-work"
       "secrets/arista-report"
       "secrets/deploy-keys"

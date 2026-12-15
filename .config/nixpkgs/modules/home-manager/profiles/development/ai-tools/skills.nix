@@ -109,14 +109,7 @@ in {
       skills = skillSourcesByHarness.cursor // explicitSkills;
     }))
     (lib.mkIf config.programs.codex.enable {
-      home.file =
-        codexSkillFiles
-        // {
-          ".codex/AGENTS.md" = {
-            force = true;
-            source = ../context.md;
-          };
-        };
+      home.file = codexSkillFiles // {".codex/AGENTS.md".source = ../context.md;};
       programs.codex.skills = removeAttrs skillSourcesByHarness.codex (builtins.attrNames explicitSkills);
     })
     (lib.mkIf config.programs.opencode.enable {

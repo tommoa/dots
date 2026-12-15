@@ -142,14 +142,6 @@ in {
       ''
     );
 
-    # Agenix does not remove old direct-path secrets when their declarations
-    # disappear, so clean up the credentials used by the previous configuration.
-    home.activation.cliProxyApiRemoveLegacySecrets = lib.hm.dag.entryAfter ["writeBoundary"] ''
-      run ${pkgs.coreutils}/bin/rm -f \
-        "${config.home.homeDirectory}/.config/ai-keys/cli-proxy-api-key" \
-        "${config.home.homeDirectory}/.config/ai-keys/cli-proxy-management-password"
-    '';
-
     programs.codex.settings = lib.mkIf config.programs.codex.enable {
       model_provider = "cli_proxy_api";
       model_providers.cli_proxy_api = {

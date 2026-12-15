@@ -70,11 +70,7 @@ in {
   home.file.".config/notmuch/runtime-hooks".source = "${mailRuntime}/libexec/notmuch-hooks";
 
   # Use the same updater from the shell as from aerc and imapnotify.
-  # force replaces the old symlink into this checkout.
-  home.file."bin/update-mail" = {
-    source = "${mailRuntime}/bin/update-mail";
-    force = true;
-  };
+  home.file."bin/update-mail".source = "${mailRuntime}/bin/update-mail";
 
   home.file.".tmux-mail.conf".text = ''
     set -g @mail_sync_segment "#(${tmuxStatus}/bin/mail-sync-tmux-status)"

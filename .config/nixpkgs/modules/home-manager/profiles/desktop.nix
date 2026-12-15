@@ -158,14 +158,6 @@ in {
       (builtins.readFile ./desktop/wofi/style.css);
   };
 
-  # Home Manager owns these generated files. Replace the former regular
-  # dotfiles on activation so later settings and palette changes update them.
-  xdg.configFile = lib.mkIf pkgs.stdenv.isLinux {
-    "swaylock/config".force = true;
-    "wofi/config".force = true;
-    "wofi/style.css".force = true;
-  };
-
   services.mako = {
     enable = pkgs.stdenv.isLinux;
     settings = {

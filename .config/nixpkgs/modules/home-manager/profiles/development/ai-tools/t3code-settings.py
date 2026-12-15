@@ -1,4 +1,4 @@
-"""Merge desktop preferences and prepare model/client settings for Home Manager."""
+"""Merge T3 desktop preferences and model lists before Home Manager activation."""
 
 import argparse
 import json
@@ -72,33 +72,19 @@ def write_document(path, document):
 
 
 def apply_settings(directory, managed):
+    # Home Manager writes client preferences. Validate all inputs before any writes.
+    read_document(directory / "client-settings.json")
     settings_path = directory / "settings.json"
+    desktop_path = directory / "desktop-settings.json"
     current = read_document(settings_path)
-    updates = [(settings_path, current, merge_model_settings(current, managed))]
-    if desktop_settings := managed.get("desktopSettings"):
-        desktop_path = directory / "desktop-settings.json"
-        desktop = read_document(desktop_path)
-        updates.append((desktop_path, desktop, {**desktop, **desktop_settings}))
-    client_path = directory / "client-settings.json"
-    if client_path.exists():
-        client = read_document(client_path)
-        # Older clients read only the wrapped settings. Flatten them before
-        # Home Manager merges its preferences into the top-level object.
-        if "settings" in client:
-            if not isinstance(client["settings"], dict):
-                raise ValueError(
-                    f"{client_path}: expected a settings object; file left unchanged"
-                )
-            normalized = {**client, **client["settings"]}
-            del normalized["settings"]
-        else:
-            normalized = client
-        updates.append((client_path, client, normalized))
-    # Decode every input before writing, so a malformed file prevents all changes.
+    desktop = read_document(desktop_path)
+    updates = [
+        (settings_path, current, merge_model_settings(current, managed)),
+        (desktop_path, desktop, {**desktop, **managed["desktopSettings"]}),
+    ]
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     for path, current, document in updates:
         if document != current or path.is_symlink() or not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             write_document(path, document)
 
 

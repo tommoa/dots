@@ -143,7 +143,6 @@ $document
 EOF
   if ! (umask 077; printf '%s\n' "$document" > "$tmp"); then rm -f "$tmp"; return 1; fi
   if ! mv "$tmp" "$CACHE_FILE"; then rm -f "$tmp"; return 1; fi
-  rm -f "$CACHE_DIR"/account-*.json
 }
 
 format_reset_credits_summary_json() {

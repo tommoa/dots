@@ -13,11 +13,7 @@ inputs: _self: super: let
       postPatch =
         old.postPatch
         + ''
-          highlightingExtensions=packages/client-runtime/src/highlightingExtensions.ts
-          if [[ ! -f "$highlightingExtensions" ]]; then
-            highlightingExtensions=apps/web/src/lib/syntaxHighlighting.ts
-          fi
-          substituteInPlace "$highlightingExtensions" \
+          substituteInPlace packages/client-runtime/src/highlightingExtensions.ts \
             --replace-fail 'setCustomExtension("xslt", "xml");' 'setCustomExtension("xslt", "xml");
           setCustomExtension("tin", "cpp");
           setCustomExtension("itin", "cpp");'

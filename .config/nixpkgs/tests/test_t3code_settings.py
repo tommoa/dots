@@ -20,7 +20,7 @@ t3_settings = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(t3_settings)
 
 
-class T3SettingsCompatibilityTests(unittest.TestCase):
+class T3SettingsTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -35,14 +35,10 @@ class T3SettingsCompatibilityTests(unittest.TestCase):
             "desktopSettings": {"localEnvironmentEnabled": False},
         }
 
-    def test_updates_desktop_and_flattens_legacy_client_preferences(self):
+    def test_preserves_unmanaged_desktop_preferences(self):
         desktop_path = self.directory / "desktop-settings.json"
         desktop_path.write_text(
             json.dumps({"localEnvironmentEnabled": True, "other": "keep"})
-        )
-        client_path = self.directory / "client-settings.json"
-        client_path.write_text(
-            json.dumps({"sidebarWidth": 300, "settings": {"fontSizeInterface": 12}})
         )
 
         t3_settings.apply_settings(self.directory, self.managed)
@@ -50,10 +46,6 @@ class T3SettingsCompatibilityTests(unittest.TestCase):
         self.assertEqual(
             json.loads(desktop_path.read_text()),
             {"localEnvironmentEnabled": False, "other": "keep"},
-        )
-        self.assertEqual(
-            json.loads(client_path.read_text()),
-            {"fontSizeInterface": 12, "sidebarWidth": 300},
         )
 
     def test_merges_models_and_options_without_replacing_unmanaged_preferences(self):

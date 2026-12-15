@@ -108,7 +108,6 @@
         "development/ai-tools/t3code-desktop"
         "mail"
         "obsidian"
-        "secrets/ai"
         "secrets/deploy-keys"
         "secrets/git-signing"
         "ssh"

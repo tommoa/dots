@@ -53,7 +53,6 @@ in {
 
   home.file = {
     ".codex/codex-api-key-helper" = lib.mkIf config.programs.codex.enable {
-      force = true;
       source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.local/bin/ai_tool_wrapper.py";
     };
 

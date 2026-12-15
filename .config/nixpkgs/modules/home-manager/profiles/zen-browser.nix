@@ -1,17 +1,10 @@
 {
-  config,
   pkgs,
   lib,
   ...
 }: {
-  # Replace the writable registry left by the previous activation workaround.
-  # Legacy profile selection lets Home Manager own profiles.ini directly.
-  home.file = lib.mkIf pkgs.stdenv.isDarwin {
-    "${config.home.homeDirectory}/Library/Application Support/Zen/profiles.ini".force = true;
-  };
-
-  # The GUI login environment covers the Dock, Finder, and `open` launches.
-  # Shell session variables alone do not reach apps launched by LaunchServices.
+  # Use the declared default even when a new Nix store path changes Zen's
+  # installation ID. Dock and Finder launches need the GUI login environment.
   launchd.agents.zen-legacy-profiles = lib.mkIf pkgs.stdenv.isDarwin {
     enable = true;
     config = {
