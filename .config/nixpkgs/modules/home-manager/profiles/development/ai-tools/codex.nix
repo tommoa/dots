@@ -96,7 +96,6 @@ in {
     };
     programs.codex = {
       enable = true;
-      enableMcpIntegration = true;
       package =
         if localStateEnabled
         then localPackage
