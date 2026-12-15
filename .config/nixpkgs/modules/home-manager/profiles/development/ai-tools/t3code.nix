@@ -6,7 +6,8 @@
 }: let
   palette = import ../../../../../themes/one-dark.nix;
   hex = color: "#${color}";
-  inherit (config.my.models) reasoningEffort;
+  inherit (config.my.models) coordinator reasoningEffort work;
+  corporate = config.my.aiTools.profile == "work";
   settingsScript =
     pkgs.runCommand "t3code-settings.py" {
       nativeBuildInputs = [pkgs.python3];
@@ -14,26 +15,9 @@
       cp ${./t3code-settings.py} "$out"
       T3CODE_SETTINGS="$out" python3 ${../../../../../tests/test_t3code_settings.py} -v
     '';
-  t3code = pkgs.t3code.override {
-    # Both launchers use Home Manager's provider binaries and their wrappers.
-    providerPackages = [config.home.profileDirectory];
-  };
-  cliPackage = pkgs.symlinkJoin {
-    name = "t3code-cli-${t3code.version}";
-    inherit (t3code) meta version;
-    # Building the upstream wrapper requires both outputs, even for its CLI.
-    paths = [t3code.unwrapped];
-    passthru = {inherit (t3code) desktop;};
-    nativeBuildInputs = [pkgs.makeWrapper];
-    postBuild = ''
-      wrapProgram "$out/bin/t3" \
-        --prefix PATH : ${lib.escapeShellArg (lib.makeBinPath t3code.providerPackages)} \
-        --set-default T3CODE_TELEMETRY_ENABLED false
-    '';
-  };
   defaultModelSelection = {
     instanceId = "codex";
-    model = config.my.models.coordinator;
+    model = coordinator;
   };
 
   t3Home = "${config.home.homeDirectory}/.t3";
@@ -64,29 +48,6 @@
     T3CODE_TRACE_MAX_FILES = "3";
   };
 
-  # Corporate proxy IDs are absent from Codex's built-in catalog, and T3
-  # silently substitutes its default for an unlisted model. Register every
-  # corporate model selected by a global or project setting.
-  corporateCodexModels = let
-    settings = config.programs.t3code.userSettings;
-
-    scopes = [settings] ++ builtins.attrValues (settings.projectSettingsOverrides or {});
-
-    selections = lib.concatMap (role: lib.catAttrs role scopes) [
-      "defaultModelSelection"
-      "textGenerationModelSelection"
-      "sourceControlWriterModelSelection"
-      "reviewGuideModelSelection"
-      "speechPostProcessingModelSelection"
-    ];
-
-    isCorporateCodex = selection:
-      (selection.instanceId or null) == "codex" && lib.hasPrefix "ai-proxy/" selection.model;
-
-    corporateSelections = lib.filter isCorporateCodex selections;
-  in
-    lib.unique (lib.catAttrs "model" corporateSelections);
-
   reasoningEffortDescriptor = {
     id = "reasoningEffort";
     label = "Reasoning";
@@ -96,7 +57,7 @@
       id = effort;
       label = effort;
       isDefault = effort == reasoningEffort;
-    }) (lib.unique ["low" "medium" "high" "xhigh" reasoningEffort]);
+    }) ["low" "medium" "high" "xhigh"];
   };
 
   # Home Manager replaces arrays. Merge these by identity before its settings
@@ -117,13 +78,12 @@
           ];
         };
     }
-    // lib.optionalAttrs (corporateCodexModels != []) {
-      customModels =
-        map (slug: {
-          inherit slug;
-          capabilities.optionDescriptors = [reasoningEffortDescriptor];
-        })
-        corporateCodexModels;
+    # T3 silently falls back for corporate IDs missing from Codex's catalog.
+    // lib.optionalAttrs corporate {
+      customModels = map (slug: {
+        inherit slug;
+        capabilities.optionDescriptors = [reasoningEffortDescriptor];
+      }) [work.coordinator work.subagent];
     };
   modelSettings = pkgs.writeText "t3code-model-settings.json" (builtins.toJSON modelSettingsValue);
   themeDefinition = {
@@ -159,14 +119,10 @@ in {
   imports = [../ai-tools.nix];
 
   config = {
-    # Also opt out on hosts managed only by Home Manager.
-    home.sessionVariables.T3CODE_TELEMETRY_ENABLED = "false";
-    systemd.user.sessionVariables.T3CODE_TELEMETRY_ENABLED = lib.mkIf pkgs.stdenv.isLinux "false";
     programs.t3code = {
-      enable = lib.mkDefault true;
-      package = cliPackage;
-      mutableUserSettings = true;
-      mutableClientSettings = true;
+      enable = true;
+      # Both launchers use Home Manager's provider binaries and their wrappers.
+      package = pkgs.t3code.override {providerPackages = [config.home.profileDirectory];};
       userSettings = {
         inherit defaultModelSelection;
         defaultTheme = "one-dark";
@@ -185,7 +141,7 @@ in {
           };
           cursor = {
             driver = "cursor";
-            enabled = config.my.aiTools.profile == "work";
+            enabled = corporate;
           };
         };
       };
@@ -208,22 +164,22 @@ in {
     # Merge desktop preferences, normalize legacy client settings, and merge model
     # arrays before Home Manager merges ordinary preferences. Close the desktop
     # first to avoid its cached settings overwriting activation's changes.
-    home.activation.t3codeSettingsCompatibility = lib.mkIf config.programs.t3code.enable (lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
+    home.activation.t3codeSettingsCompatibility = lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
       run ${lib.getExe pkgs.python3} ${settingsScript} "$HOME/.t3/userdata" ${modelSettings}
-    '');
+    '';
 
     # T3 rejects symlinked themes. Publish a regular file atomically instead.
-    home.activation.t3codeTheme = lib.mkIf config.programs.t3code.enable (lib.hm.dag.entryAfter ["writeBoundary"] ''
+    home.activation.t3codeTheme = lib.hm.dag.entryAfter ["writeBoundary"] ''
       theme_dir="$HOME/.t3/userdata/themes"
       run mkdir -p "$theme_dir"
       run install -m 644 ${theme} "$theme_dir/.one-dark.json.tmp"
       run mv -f "$theme_dir/.one-dark.json.tmp" "$theme_dir/one-dark.json"
-    '');
+    '';
 
     # Run the server from the Nix store so it tracks the installed package.
     # T3's own service runs a copy under ~/.t3/runtime that only `t3 update`
     # replaces, and it would compete for the T3 home and port.
-    launchd.agents.t3code-server = lib.mkIf (pkgs.stdenv.isDarwin && config.programs.t3code.enable) {
+    launchd.agents.t3code-server = lib.mkIf pkgs.stdenv.isDarwin {
       enable = true;
       config = {
         ProgramArguments = [serviceExe "serve"];
@@ -240,7 +196,7 @@ in {
       };
     };
 
-    systemd.user.services.t3code-server = lib.mkIf (pkgs.stdenv.isLinux && config.programs.t3code.enable) {
+    systemd.user.services.t3code-server = lib.mkIf pkgs.stdenv.isLinux {
       Unit.Description = "T3 Code server";
       Service = {
         ExecStart = "${serviceExe} serve";
@@ -254,11 +210,11 @@ in {
       Install.WantedBy = ["default.target"];
     };
 
-    home.activation.t3codePrepareLogDirectory = lib.mkIf (pkgs.stdenv.isDarwin && config.programs.t3code.enable) (lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
+    home.activation.t3codePrepareLogDirectory = lib.mkIf pkgs.stdenv.isDarwin (lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
       run mkdir -p ${lib.escapeShellArg serviceLogDir}
     '');
 
-    home.activation.t3codeRetireSelfInstalledService = lib.mkIf (pkgs.stdenv.isLinux && config.programs.t3code.enable) (lib.hm.dag.entryBetween ["reloadSystemd"] ["linkGeneration"] ''
+    home.activation.t3codeRetireSelfInstalledService = lib.mkIf pkgs.stdenv.isLinux (lib.hm.dag.entryBetween ["reloadSystemd"] ["linkGeneration"] ''
       legacy=${lib.escapeShellArg "${config.xdg.configHome}/systemd/user/t3code.service"}
       if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
         run ${pkgs.systemd}/bin/systemctl --user disable --now t3code.service || true

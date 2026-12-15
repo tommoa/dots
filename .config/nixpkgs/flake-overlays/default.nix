@@ -7,6 +7,8 @@ inputs: _self: super: let
   llmAgents = inputs.llm-agents.packages.${super.stdenv.hostPlatform.system};
 
   t3code = llmAgents.t3code.override {
+    # A desktop without a local service needs no bundled provider CLIs.
+    providerPackages = [];
     t3code-unwrapped = llmAgents.t3code.unwrapped.overrideAttrs (old: {
       postPatch =
         old.postPatch
@@ -45,5 +47,4 @@ in {
 
   inherit (llmAgents) codex opencode2;
   inherit t3code;
-  t3code-desktop = llmAgents.t3code-desktop.override {inherit t3code;};
 }

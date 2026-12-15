@@ -44,6 +44,7 @@
       "development/ai-tools/codex"
       "development/ai-tools/opencode"
       "development/ai-tools/t3code"
+      "development/ai-tools/t3code-desktop"
       "mail"
       "obsidian"
       "secrets/ai"

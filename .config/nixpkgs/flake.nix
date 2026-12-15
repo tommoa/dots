@@ -87,24 +87,6 @@
       };
     };
 
-    t3codePolicyModule = platform: {pkgs, ...}: let
-      policy = pkgs.writeText "t3code-policy.json" (builtins.toJSON {
-        schemaVersion = 1;
-        organization = "Local Nix configuration";
-        limits.telemetry = false;
-      });
-    in
-      if platform == "darwin"
-      then {
-        system.activationScripts.extraActivation.text = ''
-          install -d -m 0755 "/Library/Application Support/T3Code"
-          ln -sfn ${policy} "/Library/Application Support/T3Code/policy.json"
-        '';
-      }
-      else {
-        environment.etc."t3code/policy.json".source = policy;
-      };
-
     personalDesktop = {
       config,
       username,
@@ -123,6 +105,7 @@
         "development/ai-tools/codex"
         "development/ai-tools/opencode"
         "development/ai-tools/t3code"
+        "development/ai-tools/t3code-desktop"
         "mail"
         "obsidian"
         "secrets/ai"
@@ -156,7 +139,7 @@
         };
         modules = [
           host
-          (t3codePolicyModule "linux")
+          ./modules/common/t3code.nix
           inputs.agenix.nixosModules.default
           home-manager.nixosModules.home-manager
           integratedHomeManager
@@ -182,7 +165,7 @@
       };
       modules = [
         ./hosts/apollo.nix
-        (t3codePolicyModule "darwin")
+        ./modules/common/t3code.nix
         inputs.agenix.darwinModules.default
         home-manager.darwinModules.home-manager
         integratedHomeManager
