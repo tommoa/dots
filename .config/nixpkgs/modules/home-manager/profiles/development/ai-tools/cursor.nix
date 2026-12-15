@@ -2,17 +2,9 @@
   config,
   lib,
   pkgs,
-  ...
+  skills,
 }: let
-  cfg = config.my.cursor;
-  localRoot = config.my.aiTools.localStateRoot;
-  localStateEnabled = localRoot != null;
   cursorHome = "${config.home.homeDirectory}/.cursor";
-  localPaths = {
-    "${cursorHome}" = "${localRoot}/.cursor";
-    "${config.xdg.configHome}/cursor" = "${localRoot}/.config/cursor";
-    "${config.xdg.cacheHome}/cursor-compile-cache" = "${localRoot}/.cache/cursor-compile-cache";
-  };
   manifest = (pkgs.formats.json {}).generate "cursor-shared-plugin.json" {
     name = "shared-ai-tools";
     rules = ["./rules/context.mdc"];
@@ -30,20 +22,13 @@
     mkdir -p "$out/shared-ai-tools/.cursor-plugin" "$out/shared-ai-tools/rules"
     cp ${manifest} "$out/shared-ai-tools/.cursor-plugin/plugin.json"
     cp ${instructions} "$out/shared-ai-tools/rules/context.mdc"
-    ${lib.concatMapStringsSep "\n" (source: let
-        name = (builtins.fromJSON (builtins.readFile "${source}/.cursor-plugin/plugin.json")).name;
-      in ''
-        mkdir "$out/"${lib.escapeShellArg name}
-        cp -RL ${lib.escapeShellArg "${source}/."} "$out/"${lib.escapeShellArg name}
-      '')
-      cfg.plugins}
   '';
   skillsSource = pkgs.runCommandLocal "cursor-skills" {} ''
     mkdir -p "$out"
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: source: ''
         cp -RL ${lib.escapeShellArg "${source}"} "$out/"${lib.escapeShellArg name}
       '')
-      cfg.skills)}
+      skills)}
   '';
   # T3's Cursor SDK ignores symlinked skills, so publish regular copies. Only
   # names in the manifest (or a pending list from an interrupted run) are
@@ -54,7 +39,6 @@
     runtimeInputs = [pkgs.coreutils pkgs.flock];
     text = ''
       umask 077
-      ${lib.optionalString localStateEnabled "mkdir -p -- ${lib.escapeShellArgs (builtins.attrValues localPaths)}"}
       mkdir -p "$HOME/.cursor/plugins"
       ln -sfnT ${lib.escapeShellArg "${config.xdg.dataHome}/cursor/plugins"} "$HOME/.cursor/plugins/local"
 
@@ -113,54 +97,9 @@
       mv -f "$work/pending" "$manifest"
     '';
   };
-  package = pkgs.symlinkJoin {
-    name = "cursor-agent-configured";
-    inherit (cfg.package) meta;
-    version = lib.getVersion cfg.package;
-    paths = [cfg.package];
-    nativeBuildInputs = [pkgs.makeWrapper];
-    postBuild = ''
-      wrapProgram $out/bin/cursor-agent \
-        --set CURSOR_CONFIG_DIR ${lib.escapeShellArg cursorHome} \
-        --prefix PATH : ${lib.makeBinPath [pkgs.python3 pkgs.tmux]} \
-        --add-flags --disable-auto-update \
-        --run ${lib.escapeShellArg (lib.getExe cursorSetup)}
-    '';
-  };
 in {
-  options.my.cursor = {
-    enable = lib.mkOption {
-      type = lib.types.bool;
-      # Cursor is licensed for work use only.
-      default = config.my.aiTools.profile == "work";
-      defaultText = lib.literalExpression ''config.my.aiTools.profile == "work"'';
-      description = "Enable Cursor Agent with shared AI skills and plugins";
-    };
-    package = lib.mkPackageOption pkgs "cursor-agent" {};
-    skills = lib.mkOption {
-      type = lib.types.attrsOf lib.types.path;
-      default = {};
-      description = "Skill directories published to the user-level Cursor skills directory";
-    };
-    plugins = lib.mkOption {
-      type = lib.types.listOf lib.types.path;
-      default = [];
-      description = "Native Cursor plugin directories available to the CLI and SDK";
-    };
-  };
-
-  config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = config.my.aiTools.profile == "work";
-        message = "Cursor is licensed for work use only; enable it only with the work profile.";
-      }
-    ];
-    home.packages = [package];
-    xdg.dataFile."cursor/plugins".source = pluginDirectory;
-    my.aiTools.localStatePaths = lib.mkIf localStateEnabled localPaths;
-    home.activation.cursorSetup = lib.hm.dag.entryAfter ["linkGeneration"] ''
-      run ${lib.getExe cursorSetup}
-    '';
-  };
+  xdg.dataFile."cursor/plugins".source = pluginDirectory;
+  home.activation.cursorSetup = lib.hm.dag.entryAfter ["linkGeneration"] ''
+    run ${lib.getExe cursorSetup}
+  '';
 }

@@ -136,19 +136,20 @@
     })
   explicitSkills;
 in {
-  config = {
-    my.cursor.skills = lib.mkIf config.my.cursor.enable (skillSourcesByHarness.cursor // explicitSkills);
-    home.file = lib.mkMerge [
-      (lib.mkIf config.programs.codex.enable codexSkillFiles)
-      {
-        ".codex/AGENTS.md" = {
-          force = true;
-          source = ../context.md;
-        };
-      }
-    ];
-    programs.opencode.skills = skillSourcesByHarness.opencode;
-    programs.codex.skills = removeAttrs skillSourcesByHarness.codex (builtins.attrNames explicitSkills);
-    xdg.configFile."opencode/AGENTS.md".source = ../context.md;
-  };
+  config = lib.mkMerge [
+    (lib.mkIf cursorViaT3Enabled (import ./cursor.nix {
+      inherit config lib pkgs;
+      skills = skillSourcesByHarness.cursor // explicitSkills;
+    }))
+    (lib.mkIf config.programs.codex.enable {home.file = codexSkillFiles;})
+    {
+      home.file.".codex/AGENTS.md" = {
+        force = true;
+        source = ../context.md;
+      };
+      programs.opencode.skills = skillSourcesByHarness.opencode;
+      programs.codex.skills = removeAttrs skillSourcesByHarness.codex (builtins.attrNames explicitSkills);
+      xdg.configFile."opencode/AGENTS.md".source = ../context.md;
+    }
+  ];
 }

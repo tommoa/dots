@@ -184,7 +184,7 @@ in {
           };
           cursor = {
             driver = "cursor";
-            enabled = config.my.cursor.enable;
+            enabled = config.my.aiTools.profile == "work";
           };
         };
       };

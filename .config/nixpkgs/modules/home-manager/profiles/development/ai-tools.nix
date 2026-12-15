@@ -2,7 +2,6 @@
   imports = [
     ./ai-tools/ai-proxy.nix
     ./ai-tools/codex.nix
-    ./ai-tools/cursor.nix
     ./ai-tools/local-state.nix
     ./ai-tools/models.nix
     ./ai-tools/opencode.nix

@@ -116,4 +116,3 @@ vim.api.nvim_create_autocmd('LspAttach', {
 --     <leader>ac  toggle Codex side-panel
 --     <leader>al  toggle local Codex side-panel
 --     <leader>as  toggle OpenCode side-panel
---     <leader>au  toggle Cursor side-panel

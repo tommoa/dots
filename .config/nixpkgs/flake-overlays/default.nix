@@ -43,7 +43,7 @@ in {
   neovim-unwrapped = neovim-unwrapped-wasm;
   neovim = unstable.wrapNeovim neovim-unwrapped-wasm {};
 
-  inherit (llmAgents) codex cursor-agent opencode2;
+  inherit (llmAgents) codex opencode2;
   inherit t3code;
   t3code-desktop = llmAgents.t3code-desktop.override {inherit t3code;};
 }
