@@ -2,44 +2,41 @@
 
 set -eu
 
-package_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-flake_dir="$(CDPATH= cd -- "${package_dir}/../.." && pwd)"
+package_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+flake_dir=$(CDPATH='' cd -- "$package_dir/../.." && pwd)
+. "$package_dir/../npm-version.sh"
 
-version="${1:-}"
-if [ -z "$version" ]; then
-    version="$(npm view obsidian-headless version)"
-fi
-
-current="$(jq -r '.dependencies["obsidian-headless"]' "${package_dir}/package.json")"
+trap 'exit 1' HUP INT TERM
+cd "$package_dir"
+current=$(jq -esr --arg stable "$stable" '
+    select(length == 1) | .[0].dependencies["obsidian-headless"] | strings | select(test($stable))
+' package.json) || {
+    printf 'Could not read a stable obsidian-headless version from package.json\n' >&2
+    exit 1
+}
+version=${1:-$(latest_npm_version obsidian-headless)}
 if [ "$current" = "$version" ]; then
     printf 'obsidian-headless is already at %s\n' "$version"
     exit 0
-else
-    printf 'Updating obsidian-headless from %s to %s\n' "$current" "$version"
 fi
+printf 'Updating obsidian-headless from %s to %s\n' "$current" "$version"
 
-cd "$package_dir"
-
-tmp_dir="$(mktemp -d)"
-cp package.json package-lock.json default.nix "$tmp_dir"/
+tmp_dir=$(mktemp -d) || exit 1
 
 cleanup() {
-    rm -rf "$tmp_dir"
+    rm -rf "$tmp_dir" || exit 1
 }
 
 rollback() {
-    status=$?
     trap - EXIT INT TERM HUP
-    if [ "$status" -ne 0 ]; then
-        cp "$tmp_dir/package.json" package.json
-        cp "$tmp_dir/package-lock.json" package-lock.json
-        cp "$tmp_dir/default.nix" default.nix
-    fi
+    cp "$tmp_dir/package.json" "$tmp_dir/package-lock.json" "$tmp_dir/default.nix" . || exit 1
     cleanup
-    exit "$status"
+    exit 1
 }
 
-trap rollback EXIT INT TERM HUP
+trap 'cleanup; exit 1' EXIT
+cp package.json package-lock.json default.nix "$tmp_dir"/
+trap rollback EXIT
 
 npm pkg set \
     "version=${version}" \

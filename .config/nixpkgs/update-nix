@@ -8,11 +8,8 @@ set -e
 # Nix command flags for experimental features.
 NIX_FLAGS="--extra-experimental-features nix-command --extra-experimental-features flakes $NIX_FLAGS"
 
-# Keep the flake location and resource policy in one place. Pseudo-inputs are
-# package-local resources that are refreshed alongside the flake.
 FLAKE_DIR="${HOME}/.config/nixpkgs"
 DEFAULT_EXCLUDED_INPUTS="obsidian-headless"
-PSEUDO_INPUTS="arista-browser-extension cursor-opencode-provider obsidian-headless"
 
 # Dash does not implement Bash's $'...' quoting.  printf also gives these
 # values the same escape sequences when the script is run by /bin/sh.
@@ -31,9 +28,10 @@ HAS_HOME=false
 MODE=""
 TARGET_CONFIG=""
 FLAKE_ATTR=""
-ALL_INPUTS=""
-SELECTED_REAL_INPUTS=""
-SELECTED_PSEUDO_INPUTS=""
+FLAKE_INPUTS=""
+PACKAGE_INPUTS=""
+SELECTED_FLAKE_INPUTS=""
+SELECTED_PACKAGES=""
 SKIPPED_INPUTS=""
 
 print_info() {
@@ -63,19 +61,6 @@ list_contains() {
         fi
     done
     return 1
-}
-
-list_add() {
-    local list="$1"
-    local item="$2"
-
-    if list_contains "$list" "$item"; then
-        printf '%s\n' "$list"
-    elif [ -n "$list" ]; then
-        printf '%s %s\n' "$list" "$item"
-    else
-        printf '%s\n' "$item"
-    fi
 }
 
 detect_system() {
@@ -220,67 +205,67 @@ get_flake_inputs() {
     fi
 }
 
+get_package_inputs() {
+    local script dir input
+
+    for script in "$FLAKE_DIR"/packages/*/update.sh; do
+        [ -f "$script" ] || continue
+        dir=${script%/*}
+        input=${dir##*/}
+        case "$input" in
+            all|none|help|no-*|-*|*[!a-zA-Z0-9._-]*)
+                print_error "Invalid package input name: '$input'"
+                exit 1
+                ;;
+        esac
+        if list_contains "$FLAKE_INPUTS" "$input"; then
+            print_error "Package updater conflicts with flake input: '$input'"
+            exit 1
+        fi
+        printf '%s\n' "$input"
+    done
+}
+
 validate_explicit_inputs() {
-    local input
+    local input available="$FLAKE_INPUTS $PACKAGE_INPUTS"
 
-    for input in $MENTIONED_INPUTS; do
-        if list_contains "$PSEUDO_INPUTS" "$input"; then
-            continue
-        fi
-        if ! list_contains "$ALL_INPUTS" "$input"; then
+    for input in $EXPLICIT_INCLUDES $EXPLICIT_EXCLUDES; do
+        if ! list_contains "$available" "$input"; then
             print_error "Unknown input: '$input'"
-            print_info "Available inputs: $(printf '%s\n' "$ALL_INPUTS" | tr '\n' ' ')"
+            print_info "Available inputs: $(printf '%s' "$available" | tr '\n' ' ')"
             exit 1
         fi
     done
 }
 
-validate_default_exclusions() {
-    local input
+validate_updater() {
+    local script="$FLAKE_DIR/packages/$1/update.sh"
 
-    for input in $DEFAULT_EXCLUDED_INPUTS; do
-        if ! list_contains "$PSEUDO_INPUTS" "$input" && \
-            ! list_contains "$ALL_INPUTS" "$input"; then
-            print_warning "Excluded input '$input' does not exist in flake"
-        fi
-    done
-}
-
-validate_arista_target() {
-    if ! list_contains "$EXPLICIT_INCLUDES" arista-browser-extension || \
-        list_contains "$EXPLICIT_EXCLUDES" arista-browser-extension; then
-        return
+    if [ ! -x "$script" ]; then
+        print_error "Package updater is not executable: $script"
+        exit 1
     fi
-
-    case "$SYSTEM_TYPE:$MODE:$TARGET_CONFIG" in
-        darwin:system:apollo)
-            ;;
-        *)
-            print_error "Arista Browser Extension updates require the Darwin work configuration"
-            print_info "Use system 'apollo' on Darwin"
-            exit 1
-            ;;
-    esac
+    if [ "$1" = arista-browser-extension ] && [ "$SYSTEM_TYPE:$MODE:$TARGET_CONFIG" != darwin:system:apollo ]; then
+        print_error "Arista Browser Extension updates require system 'apollo' on Darwin"
+        exit 1
+    fi
 }
 
-# Selection is deliberately centralized.  For every real or pseudo input the
-# invariant is: explicit exclusion > explicit inclusion > Arista's explicit-only
-# rule > --none > --all > default and platform/server exclusions. Thus flag
-# order cannot change the result, and explicit includes can opt into filtered inputs.
+# Select each discovered input once, regardless of flag order or repetition.
 resource_selected() {
     local input="$1"
 
     if list_contains "$EXPLICIT_EXCLUDES" "$input"; then
+        if list_contains "$EXPLICIT_INCLUDES" "$input"; then
+            print_warning "'$input' was both included and excluded; excluding"
+        fi
         return 1
     fi
     if list_contains "$EXPLICIT_INCLUDES" "$input"; then
         return 0
     fi
     # Signing and publishing require the explicit Arista flag, even with --all.
-    if [ "$input" = arista-browser-extension ]; then
-        return 1
-    fi
-    if [ "$USE_NONE" = true ]; then
+    if [ "$input" = arista-browser-extension ] || [ "$USE_NONE" = true ]; then
         return 1
     fi
     if [ "$USE_ALL" = true ]; then
@@ -304,67 +289,20 @@ resource_selected() {
 select_inputs() {
     local input
 
-    SELECTED_REAL_INPUTS=""
-    SELECTED_PSEUDO_INPUTS=""
-    SKIPPED_INPUTS=""
-    # Metadata keys and the separate pseudo-input names are unique, so these
-    # result lists can be appended directly without deduplication or removal.
-    for input in $ALL_INPUTS $PSEUDO_INPUTS; do
+    for input in $FLAKE_INPUTS $PACKAGE_INPUTS; do
         if ! resource_selected "$input"; then
             SKIPPED_INPUTS="${SKIPPED_INPUTS:+$SKIPPED_INPUTS }$input"
-        elif list_contains "$PSEUDO_INPUTS" "$input"; then
-            SELECTED_PSEUDO_INPUTS="${SELECTED_PSEUDO_INPUTS:+$SELECTED_PSEUDO_INPUTS }$input"
+        elif list_contains "$PACKAGE_INPUTS" "$input"; then
+            validate_updater "$input"
+            SELECTED_PACKAGES="${SELECTED_PACKAGES:+$SELECTED_PACKAGES }$input"
         else
-            SELECTED_REAL_INPUTS="${SELECTED_REAL_INPUTS:+$SELECTED_REAL_INPUTS }$input"
+            SELECTED_FLAKE_INPUTS="${SELECTED_FLAKE_INPUTS:+$SELECTED_FLAKE_INPUTS }$input"
         fi
-    done
-}
-
-pseudo_script() {
-    case "$1" in
-        arista-browser-extension)
-            printf '%s\n' "${FLAKE_DIR}/packages/arista-browser-extension/update.sh"
-            ;;
-        cursor-opencode-provider)
-            printf '%s\n' "${FLAKE_DIR}/packages/cursor-opencode-provider/update.sh"
-            ;;
-        obsidian-headless)
-            printf '%s\n' "${FLAKE_DIR}/packages/obsidian-headless/update.sh"
-            ;;
-        *)
-            return 1
-            ;;
-    esac
-}
-
-validate_pseudo_updaters() {
-    local pseudo
-    local script
-
-    for pseudo in $SELECTED_PSEUDO_INPUTS; do
-        if ! script=$(pseudo_script "$pseudo"); then
-            print_error "No updater configured for pseudo-input: '$pseudo'"
-            exit 1
-        fi
-        case "$pseudo" in
-            arista-browser-extension)
-                if [ ! -f "$script" ]; then
-                    print_error "Pseudo-input updater source is missing: $script"
-                    exit 1
-                fi
-                ;;
-            *)
-                if [ ! -x "$script" ]; then
-                    print_error "Pseudo-input updater is missing or not executable: $script"
-                    exit 1
-                fi
-                ;;
-        esac
     done
 }
 
 show_selected_inputs() {
-    local selected="${SELECTED_REAL_INPUTS:+$SELECTED_REAL_INPUTS }$SELECTED_PSEUDO_INPUTS"
+    local selected="${SELECTED_FLAKE_INPUTS:+$SELECTED_FLAKE_INPUTS }$SELECTED_PACKAGES"
 
     if [ -n "$SKIPPED_INPUTS" ]; then
         print_info "Skipping: ${cyan}${SKIPPED_INPUTS}${reset}"
@@ -383,8 +321,8 @@ reconcile_flake() {
 }
 
 update_selected_inputs() {
-    if [ -n "$SELECTED_REAL_INPUTS" ]; then
-        if ! nix flake update ${NIX_FLAGS} $SELECTED_REAL_INPUTS --flake "$FLAKE_DIR"; then
+    if [ -n "$SELECTED_FLAKE_INPUTS" ]; then
+        if ! nix flake update ${NIX_FLAGS} $SELECTED_FLAKE_INPUTS --flake "$FLAKE_DIR"; then
             print_error "Failed to update flake inputs"
             exit 1
         fi
@@ -393,37 +331,23 @@ update_selected_inputs() {
     fi
 }
 
-update_pseudo_inputs() {
-    local pseudo
-    local script
-    local status
+update_packages() {
+    local input status
 
-    for pseudo in $SELECTED_PSEUDO_INPUTS; do
-        script=$(pseudo_script "$pseudo")
-        print_info "Updating pseudo-input: ${cyan}${pseudo}${reset}"
-        case "$pseudo" in
-            arista-browser-extension)
-                if ! ARISTA_EXTENSION_FLAKE_DIR="$FLAKE_DIR" \
-                    bash "$script"; then
-                    print_error "Failed to update pseudo-input '${pseudo}'"
-                    exit 1
-                fi
-                ;;
-            *)
-                if "$script"; then
-                    continue
-                else
-                    status=$?
-                fi
-                if [ "$pseudo" = cursor-opencode-provider ] && [ "$status" -eq 75 ] &&
-                    ! list_contains "$EXPLICIT_INCLUDES" "$pseudo"; then
-                    print_warning "Could not refresh '${pseudo}'; keeping the current pin"
-                else
-                    print_error "Failed to update pseudo-input '${pseudo}'"
-                    exit 1
-                fi
-                ;;
-        esac
+    for input in $SELECTED_PACKAGES; do
+        print_info "Updating package: ${cyan}${input}${reset}"
+        if "$FLAKE_DIR/packages/$input/update.sh"; then
+            continue
+        else
+            status=$?
+        fi
+        # Updaters reserve 75 for temporary upstream failures before any writes.
+        if [ "$status" -eq 75 ] && ! list_contains "$EXPLICIT_INCLUDES" "$input"; then
+            print_warning "Could not refresh '$input'; keeping the current pin"
+        else
+            print_error "Failed to update package '$input'"
+            exit 1
+        fi
     done
 }
 
@@ -478,9 +402,9 @@ INPUT OPTIONS:
 By default, these resources are excluded: ${DEFAULT_EXCLUDED_INPUTS}
 Smart exclusions also skip nix-darwin inputs on Linux and zen-browser for
 server configurations.
-Pseudo-inputs are refreshed by their package-local updater scripts.
-If the Cursor plugin registry lookup fails, automatic updates keep the current
-pin. An explicit --cursor-opencode-provider request fails instead.
+Packages with packages/<input>/update.sh use the same flags as flake inputs.
+Temporary upstream lookup failures keep the current pin on automatic updates
+(including --all). Explicit --<input> requests and local failures stop the update.
 The Arista Browser Extension signs and publishes an unlisted AMO version, so it
 is never selected by --all. Use --arista-browser-extension explicitly for the
 apollo system on Darwin.
@@ -510,14 +434,12 @@ EOF
 }
 
 parse_input_flags() {
-    local input_name
     local positional_count=0
 
     USE_ALL=false
     USE_NONE=false
     EXPLICIT_INCLUDES=""
     EXPLICIT_EXCLUDES=""
-    MENTIONED_INPUTS=""
     MODE_ARG=""
     CONFIG_ARG=""
 
@@ -525,28 +447,16 @@ parse_input_flags() {
         case "$1" in
             --all) USE_ALL=true ;;
             --none) USE_NONE=true ;;
-            --no-*)
-                input_name=${1#--no-}
-                if [ -z "$input_name" ]; then
-                    print_error "Input name cannot be empty"
-                    exit 1
-                fi
-                EXPLICIT_EXCLUDES=$(list_add "$EXPLICIT_EXCLUDES" "$input_name")
-                MENTIONED_INPUTS=$(list_add "$MENTIONED_INPUTS" "$input_name")
-                ;;
             --help|-h)
                 show_help
                 exit 0
                 ;;
-            --*)
-                input_name=${1#--}
-                if [ -z "$input_name" ]; then
-                    print_error "Input name cannot be empty"
-                    exit 1
-                fi
-                EXPLICIT_INCLUDES=$(list_add "$EXPLICIT_INCLUDES" "$input_name")
-                MENTIONED_INPUTS=$(list_add "$MENTIONED_INPUTS" "$input_name")
+            --|--no-|--*[!a-zA-Z0-9._-]*)
+                print_error "Invalid input flag: '$1'"
+                exit 1
                 ;;
+            --no-*) EXPLICIT_EXCLUDES="$EXPLICIT_EXCLUDES ${1#--no-}" ;;
+            --*) EXPLICIT_INCLUDES="$EXPLICIT_INCLUDES ${1#--}" ;;
             *)
                 positional_count=$((positional_count + 1))
                 case "$positional_count" in
@@ -567,11 +477,6 @@ parse_input_flags() {
         print_warning "'--all' and '--none' both specified; using '--none'"
         USE_ALL=false
     fi
-    for input_name in $EXPLICIT_INCLUDES; do
-        if list_contains "$EXPLICIT_EXCLUDES" "$input_name"; then
-            print_warning "'$input_name' was both included and excluded; excluding"
-        fi
-    done
 }
 
 main() {
@@ -581,17 +486,15 @@ main() {
     # Everything through this point is read-only.  In particular, metadata
     # and configuration evaluation happen before lock reconciliation.
     check_config_exists
-    ALL_INPUTS=$(get_flake_inputs)
+    FLAKE_INPUTS=$(get_flake_inputs)
+    PACKAGE_INPUTS=$(get_package_inputs)
     validate_explicit_inputs
-    validate_default_exclusions
-    validate_arista_target
     select_inputs
-    validate_pseudo_updaters
     show_selected_inputs
 
     reconcile_flake
     update_selected_inputs
-    update_pseudo_inputs
+    update_packages
 
     if [ "$MODE" = system ]; then
         update_system

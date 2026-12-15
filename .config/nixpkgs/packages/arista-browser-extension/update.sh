@@ -130,10 +130,8 @@ retain_signed_artifact() {
     store_path="$(nix-store --add-fixed sha256 "$artifact_path")"
 }
 
-# This repository script lives below the flake, so invocation does not depend
-# on the working directory. update-nix can still supply an explicit flake path.
-flake_dir="${ARISTA_EXTENSION_FLAKE_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}"
-package_dir="$flake_dir/packages/arista-browser-extension"
+package_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+flake_dir=$(CDPATH='' cd -- "$package_dir/../.." && pwd)
 metadata_file="$package_dir/metadata.json"
 addon_id="$(jq -r .addonId "$metadata_file")"
 current_rev="$(jq -r '.rev // empty' "$metadata_file")"

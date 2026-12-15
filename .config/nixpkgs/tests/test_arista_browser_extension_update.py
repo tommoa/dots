@@ -110,6 +110,8 @@ class AristaUpdaterTests(unittest.TestCase):
         self.flake = self.root / "flake"
         self.package = self.flake / "packages/arista-browser-extension"
         self.package.mkdir(parents=True)
+        self.script = self.package / "update.sh"
+        shutil.copy2(SCRIPT, self.script)
         self.metadata = self.package / "metadata.json"
         self.original_metadata = {
             "addonId": "arista-browser-extension@test.invalid",
@@ -159,7 +161,6 @@ class AristaUpdaterTests(unittest.TestCase):
         self.env = os.environ.copy()
         self.env.update(
             {
-                "ARISTA_EXTENSION_FLAKE_DIR": str(self.flake),
                 "HOME": str(self.home),
                 "PATH": str(self.bin) + os.pathsep + self.env["PATH"],
                 "TEST_LOG": str(self.log),
@@ -170,10 +171,10 @@ class AristaUpdaterTests(unittest.TestCase):
             }
         )
 
-    def run_updater(self, *args, success=True, script=SCRIPT):
+    def run_updater(self, *args, success=True):
         self.log.write_text("")
         result = subprocess.run(
-            ["/bin/bash", str(script), *args],
+            [str(self.script), *args],
             env=self.env,
             cwd=self.home,
             capture_output=True,
@@ -193,17 +194,6 @@ class AristaUpdaterTests(unittest.TestCase):
     def test_check_reports_current_without_writes_or_credentials(self):
         shutil.rmtree(self.home / ".config/amo")
         output = self.run_updater("--check")
-
-        self.assertIn("is current", output)
-        self.assertEqual([event["command"] for event in self.events], ["git"])
-        self.assertEqual(json.loads(self.metadata.read_text()), self.original_metadata)
-
-    def test_check_finds_flake_relative_to_script_from_another_directory(self):
-        script = self.package / "update.sh"
-        shutil.copyfile(SCRIPT, script)
-        self.env.pop("ARISTA_EXTENSION_FLAKE_DIR")
-
-        output = self.run_updater("--check", script=script)
 
         self.assertIn("is current", output)
         self.assertEqual([event["command"] for event in self.events], ["git"])

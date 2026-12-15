@@ -1,8 +1,8 @@
 """Exercise update-nix under sh and Dash with isolated, non-activating commands.
 
 Run with: python3 -m unittest discover -s tests -p 'test_update_nix.py'
-Nix, host detection, and external services are mocked. Cursor pin tests run the
-real package updater against a fake npm command.
+Nix, host detection, and external services are mocked. Pin tests run the real
+package updaters against a fake npm command.
 """
 
 import json
@@ -22,14 +22,7 @@ INPUTS = [
     "nixpkgs", "nixpkgs-darwin", "nix-darwin", "home-manager",
     "zen-browser", "llm-agents", "fresh-input",
 ]
-PSEUDOS = {
-    "arista-browser-extension": "packages/arista-browser-extension/update.sh",
-    "cursor-opencode-provider": "packages/cursor-opencode-provider/update.sh",
-    "obsidian-headless": "packages/obsidian-headless/update.sh",
-}
-EXPLICIT_ONLY_PSEUDOS = {"arista-browser-extension"}
-AUTOMATIC_PSEUDOS = set(PSEUDOS) - EXPLICIT_ONLY_PSEUDOS
-DEFAULT_PSEUDOS = AUTOMATIC_PSEUDOS - {"obsidian-headless"}
+PSEUDOS = {"arista-browser-extension", CURSOR_PSEUDO, "obsidian-headless"}
 
 # The fake metadata deliberately uses a non-default root node and a fresh input
 # absent from the on-disk lock. This catches accidental stale-lock discovery.
@@ -59,16 +52,17 @@ if name in ("uname", "whoami", "hostname"):
     sys.exit(0)
 
 if name == "nix":
-    if args[0] == "run":
-        stage = "arista-browser-extension"
-    else:
-        stage = args[1] if args[0] == "flake" else args[0]
-elif name == "bash":
-    stage = Path(args[0]).parent.name
+    stage = args[1] if args[0] == "flake" else args[0]
 elif name == "update.sh":
     stage = Path(sys.argv[0]).parent.name
 elif name == "npm":
-    stage = "cursor-opencode-provider"
+    if args[:2] == ["pkg", "set"]:
+        package = Path(os.environ["HOME"]) / ".config/nixpkgs/packages/obsidian-headless"
+        for filename in ("package.json", "package-lock.json", "default.nix"):
+            (package / filename).write_text("partial write")
+        print("simulated partial write", file=sys.stderr)
+        sys.exit(75)
+    stage = args[-2].split("@")[0]
     assert args == ["view", "--json", "--fetch-retries=0", "--fetch-timeout=10000",
                     "--", stage + "@latest", "version"], args
 else:
@@ -78,9 +72,10 @@ with open(os.environ["TEST_LOG"], "a") as log:
         "stage": stage,
         "command": name,
         "args": args,
-        "arista_flake_dir": os.environ.get("ARISTA_EXTENSION_FLAKE_DIR"),
     }) + "\n")
 if stage == os.environ.get("TEST_FAIL"):
+    if name == "npm":
+        print(json.dumps({"error": {"code": os.environ.get("TEST_NPM_ERROR", "ENOTFOUND")}}))
     print("simulated " + stage + " failure", file=sys.stderr)
     sys.exit(42)
 
@@ -133,27 +128,35 @@ class UpdateNixScenarios:
                 "custom@server", 'config with "quotes"',
             ]),
         })
-        for name in ("nix", "uname", "whoami", "hostname", "sudo", "home-manager", "bash"):
+        for name in ("nix", "uname", "whoami", "hostname", "sudo", "home-manager"):
             self.make_command(self.bin / name)
         (self.bin / "jq").symlink_to(jq)
         (self.bin / "cat").symlink_to(shutil.which("cat"))
         (self.bin / "tr").symlink_to(shutil.which("tr"))
-        for relative in PSEUDOS.values():
-            self.make_command(self.flake / relative)
+        for package in PSEUDOS:
+            self.make_command(self.flake / "packages" / package / "update.sh")
 
     def make_command(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("#!" + sys.executable + "\n" + FAKE_COMMAND)
         path.chmod(0o755)
 
-    def use_real_cursor_updater(self):
-        updater = Path(PSEUDOS[CURSOR_PSEUDO])
-        shutil.copy2(SCRIPT.parent / updater, self.flake / updater)
+    def use_npm_updater(self, package):
+        for path in (
+            Path("packages/npm-version.sh"),
+            Path("packages") / package / "update.sh",
+        ):
+            shutil.copy2(SCRIPT.parent / path, self.flake / path)
         self.make_command(self.bin / "npm")
         for name in ("dirname", "mktemp", "cp", "mv", "rm"):
             (self.bin / name).symlink_to(shutil.which(name))
-        metadata = self.flake / updater.with_name("metadata.json")
-        metadata.write_text(json.dumps({"name": CURSOR_PSEUDO, "version": CURSOR_VERSION}))
+        return self.flake / "packages" / package
+
+    def use_real_cursor_updater(self):
+        metadata = self.use_npm_updater(CURSOR_PSEUDO) / "metadata.json"
+        metadata.write_text(
+            json.dumps({"name": CURSOR_PSEUDO, "version": CURSOR_VERSION})
+        )
         self.env["TEST_NPM_OUTPUT"] = json.dumps(CURSOR_VERSION)
         return metadata
 
@@ -198,7 +201,7 @@ class UpdateNixScenarios:
                 self.assertIn(str(self.flake) + "#arbitrary-host-492", activations[0]["args"])
                 excluded = {"nix-darwin", "nixpkgs-darwin"} if platform == "Linux" else set()
                 self.assertEqual(self.selected_inputs(), set(INPUTS) - excluded)
-                self.assertEqual(set(self.stages()) & set(PSEUDOS), DEFAULT_PSEUDOS)
+                self.assertEqual(set(self.stages()) & PSEUDOS, {CURSOR_PSEUDO})
                 (self.bin / rebuild).unlink()
 
     def test_linux_home_defaults_to_current_users_server(self):
@@ -214,7 +217,7 @@ class UpdateNixScenarios:
                 "zen-browser",
             },
         )
-        self.assertEqual(set(self.stages()) & set(PSEUDOS), DEFAULT_PSEUDOS)
+        self.assertEqual(set(self.stages()) & PSEUDOS, {CURSOR_PSEUDO})
 
     def test_darwin_home_never_defaults_to_linux_server(self):
         self.env["TEST_SYSTEM"] = "Darwin"
@@ -264,33 +267,33 @@ class UpdateNixScenarios:
             with self.subTest(flags=flags):
                 output = self.run_script(*flags, "--fresh-input")
                 self.assertEqual(self.selected_inputs(), {"fresh-input"})
-                self.assertFalse(set(self.stages()) & set(PSEUDOS))
+                self.assertFalse(set(self.stages()) & PSEUDOS)
                 self.assertIn("WARNING", output)
 
     def test_all_bypasses_filters_and_runs_pseudos_before_activation(self):
         self.run_script("--all", "--no-nixpkgs")
         self.assertEqual(self.selected_inputs(), set(INPUTS) - {"nixpkgs"})
         stages = self.stages()
-        for pseudo in AUTOMATIC_PSEUDOS:
-            self.assertEqual(stages.count(pseudo), 1)
-            self.assertLess(stages.index("update"), stages.index(pseudo))
-            self.assertLess(stages.index(pseudo), stages.index("activate"))
-        self.assertFalse(set(stages) & EXPLICIT_ONLY_PSEUDOS)
+        self.assertEqual(
+            stages[stages.index("update") + 1 :],
+            [CURSOR_PSEUDO, "obsidian-headless", "activate"],
+        )
 
     def test_none_reconciles_lock_but_does_not_refresh_inputs(self):
         self.run_script("--none")
         self.assertIn("lock", self.stages())
         self.assertNotIn("update", self.stages())
-        self.assertFalse(set(self.stages()) & set(PSEUDOS))
+        self.assertFalse(set(self.stages()) & PSEUDOS)
         self.assertEqual(self.stages()[-1], "activate")
 
-    def test_pseudo_only_refresh(self):
-        for pseudo in AUTOMATIC_PSEUDOS:
-            with self.subTest(pseudo=pseudo):
-                self.run_script("--none", "--" + pseudo)
-                self.assertNotIn("update", self.stages())
-                self.assertEqual(set(self.stages()) & set(PSEUDOS), {pseudo})
-                self.assertLess(self.stages().index(pseudo), self.stages().index("activate"))
+    def test_new_package_is_discovered_and_selectable(self):
+        self.make_command(self.flake / "packages/fresh-package/update.sh")
+        self.run_script()
+        self.assertEqual(self.stages().count("fresh-package"), 1)
+        self.run_script("--none", "--fresh-package")
+        self.assertEqual(self.stages()[-3:], ["lock", "fresh-package", "activate"])
+        self.run_script("--all", "--no-fresh-package")
+        self.assertNotIn("fresh-package", self.stages())
 
     def test_cursor_keeps_pin_and_activates_when_automatic_lookup_fails(self):
         metadata = self.use_real_cursor_updater()
@@ -311,7 +314,7 @@ class UpdateNixScenarios:
         original = metadata.read_text()
         self.env["TEST_FAIL"] = CURSOR_PSEUDO
         output = self.run_script("--all", "--cursor-opencode-provider", success=False)
-        self.assertIn("Failed to update pseudo-input 'cursor-opencode-provider'", output)
+        self.assertIn("Failed to update package 'cursor-opencode-provider'", output)
         self.assertEqual(metadata.read_text(), original)
         self.assertEqual(self.stages()[-1], CURSOR_PSEUDO)
         self.assertNotIn("activate", self.stages())
@@ -323,6 +326,42 @@ class UpdateNixScenarios:
         self.assertIn("Could not read a stable Cursor plugin version", output)
         self.assertNotIn(CURSOR_PSEUDO, self.stages())
         self.assertNotIn("activate", self.stages())
+
+    def test_local_npm_errors_are_not_registry_outages(self):
+        self.use_real_cursor_updater()
+        self.env.update(TEST_FAIL=CURSOR_PSEUDO, TEST_NPM_ERROR="EACCES")
+        self.run_script(success=False)
+        self.assertNotIn("activate", self.stages())
+        (self.bin / "npm").unlink()
+        self.run_script(success=False)
+        self.assertNotIn("activate", self.stages())
+
+    def test_obsidian_lookup_failure_is_optional_only_with_all(self):
+        package = self.use_npm_updater("obsidian-headless")
+        pin = package / "package.json"
+        pin.write_text('{"dependencies":{"obsidian-headless":"1.0.0"}}')
+        self.env["TEST_FAIL"] = "obsidian-headless"
+        self.assertIn("keeping the current pin", self.run_script("--all"))
+        self.assertEqual(self.stages()[-1], "activate")
+        self.run_script("--obsidian-headless", success=False)
+        self.assertEqual(self.stages()[-1], "obsidian-headless")
+
+    def test_obsidian_write_failure_restores_files_and_stops_activation(self):
+        package = self.use_npm_updater("obsidian-headless")
+        original = {
+            "package.json": '{"dependencies":{"obsidian-headless":"1.0.0"}}',
+            "package-lock.json": "lock",
+            "default.nix": "original",
+        }
+        for filename, contents in original.items():
+            (package / filename).write_text(contents)
+        self.env["TEST_NPM_OUTPUT"] = '"1.1.0"'
+        output = self.run_script("--all", success=False)
+        self.assertIn("simulated partial write", output)
+        self.assertNotIn("activate", self.stages())
+        self.assertNotIn("keeping the current pin", output)
+        for filename, contents in original.items():
+            self.assertEqual((package / filename).read_text(), contents)
 
     def test_cursor_local_parser_failure_or_interrupt_is_fatal(self):
         metadata = self.use_real_cursor_updater()
@@ -380,19 +419,6 @@ class UpdateNixScenarios:
                 if rebuild.exists():
                     rebuild.unlink()
 
-    def test_arista_allows_apollo_system_target_on_darwin(self):
-        self.env["TEST_SYSTEM"] = "Darwin"
-        self.make_command(self.bin / "darwin-rebuild")
-        self.run_script("system", "apollo", "--none", "--arista-browser-extension")
-        pseudo = "arista-browser-extension"
-        self.assertNotIn("update", self.stages())
-        self.assertEqual(set(self.stages()) & set(PSEUDOS), {pseudo})
-        self.assertLess(self.stages().index(pseudo), self.stages().index("activate"))
-        event = next(e for e in self.events if e["stage"] == pseudo)
-        self.assertEqual(event["command"], "bash")
-        self.assertEqual(event["args"], [str(self.flake / PSEUDOS[pseudo])])
-        self.assertEqual(event["arista_flake_dir"], str(self.flake))
-
     def test_explicit_pseudo_exclusion_wins_over_all_and_include(self):
         self.run_script("--all", "--no-obsidian-headless", "--obsidian-headless")
         self.assertNotIn("obsidian-headless", self.stages())
@@ -420,7 +446,6 @@ class UpdateNixScenarios:
         for args in (("both",), ("invalid",), ("home", "toma@server", "extra"),
                      ("--",), ("--no-",),
                      ("--missing-input",), ("--no-missing-input",),
-                     ("--model-benchmarks",), ("--no-model-benchmarks",),
                      ("home", "missing-config"), ("system",)):
             with self.subTest(args=args):
                 self.run_script(*args, success=False)
@@ -431,15 +456,24 @@ class UpdateNixScenarios:
         self.run_script(success=False)
         self.assert_no_updates()
 
-    def test_missing_selected_updater_fails_before_updates(self):
-        (self.flake / PSEUDOS["obsidian-headless"]).unlink()
+    def test_non_executable_selected_updater_fails_before_updates(self):
+        (self.flake / "packages/obsidian-headless/update.sh").chmod(0o644)
         self.run_script("--all", success=False)
         self.assert_no_updates()
+
+    def test_conflicting_or_invalid_package_name_fails_before_updates(self):
+        for name in ("fresh-input", "all", "no-foo", "two words"):
+            with self.subTest(name=name):
+                script = self.flake / "packages" / name / "update.sh"
+                self.make_command(script)
+                self.run_script(success=False)
+                self.assert_no_updates()
+                script.unlink()
 
     def test_missing_arista_updater_source_fails_before_updates(self):
         self.env["TEST_SYSTEM"] = "Darwin"
         self.make_command(self.bin / "darwin-rebuild")
-        (self.flake / PSEUDOS["arista-browser-extension"]).unlink()
+        (self.flake / "packages/arista-browser-extension/update.sh").unlink()
         self.run_script("system", "apollo", "--arista-browser-extension", success=False)
         self.assert_no_updates()
 
