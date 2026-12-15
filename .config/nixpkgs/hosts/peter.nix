@@ -48,15 +48,8 @@ in {
     packages = [];
   };
 
-  home-manager.users.tommoa = {
-    # Select the AMD CPU sensor on Peter's hardware.
-    programs.waybar.settings.mainBar.temperature."hwmon-path-abs" = "/sys/devices/pci0000:00/0000:00:18.3/hwmon";
-    my.walker.devices.brightness.enable = true;
-    my.waybar = {
-      battery.enable = true;
-      powerProfiles.enable = true;
-    };
-  };
+  # Select the AMD CPU sensor on Peter's hardware.
+  home-manager.users.tommoa.programs.waybar.settings.mainBar.temperature."hwmon-path-abs" = "/sys/devices/pci0000:00/0000:00:18.3/hwmon";
 
   # Apply the selected ANSI palette so tuigreet's named colours use its shades.
   console.colors = with palette; [

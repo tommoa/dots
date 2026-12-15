@@ -1,7 +1,6 @@
 {
+  isLaptop,
   lib,
-  bluetoothEnabled,
-  brightnessEnabled,
   powerProfilesEnabled,
 }: {
   name = "devices";
@@ -20,12 +19,12 @@
         actions.open = "uwsm app -- ghostty --class=TUI.float -e nmtui";
         icon = "network-wireless";
       }
+      {
+        text = "Bluetooth settings";
+        actions.open = "uwsm app -- blueman-manager";
+        icon = "bluetooth";
+      }
     ]
-    ++ lib.optional bluetoothEnabled {
-      text = "Bluetooth settings";
-      actions.open = "uwsm app -- blueman-manager";
-      icon = "bluetooth";
-    }
     ++ lib.optionals powerProfilesEnabled [
       {
         text = "Power profile: balanced";
@@ -43,7 +42,7 @@
         icon = "power-profile-performance-symbolic";
       }
     ]
-    ++ lib.optionals brightnessEnabled [
+    ++ lib.optionals isLaptop [
       {
         text = "Increase brightness by 10%";
         actions.set = "brightnessctl set 10%+";

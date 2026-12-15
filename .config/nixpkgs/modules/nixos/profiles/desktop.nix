@@ -1,4 +1,15 @@
-{pkgs, ...}: {
+{
+  config,
+  lib,
+  pkgs,
+  username,
+  ...
+}: {
+  home-manager.users.${username}._module.args = {
+    isLaptop = lib.mkDefault false;
+    powerProfilesEnabled = config.services.tlp.pd.enable;
+  };
+
   services.greetd = {
     enable = true;
     settings.default_session = {

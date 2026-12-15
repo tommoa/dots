@@ -1,8 +1,8 @@
 {
+  isLaptop,
   lib,
   pkgs,
-  batteryEnabled ? false,
-  powerProfilesEnabled ? false,
+  powerProfilesEnabled,
 }:
 {
   "reload_style_on_change" = true;
@@ -30,7 +30,7 @@
       "temperature"
     ]
     ++ lib.optional powerProfilesEnabled "power-profiles-daemon"
-    ++ lib.optional batteryEnabled "battery"
+    ++ lib.optional isLaptop "battery"
     ++ [
       "group/group-power"
     ];
@@ -203,7 +203,7 @@
     "on-click" = "${pkgs.systemd}/bin/systemctl poweroff";
   };
 }
-// lib.optionalAttrs batteryEnabled {
+// lib.optionalAttrs isLaptop {
   battery = {
     states = {
       warning = 30;

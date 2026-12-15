@@ -1,7 +1,8 @@
 {
-  config,
+  isLaptop,
   lib,
   pkgs,
+  powerProfilesEnabled,
   ...
 }: let
   statusPalette = import ../../../themes/one-dark.nix;
@@ -9,22 +10,13 @@
   waybarWithIdleInhibitorSignal = pkgs.waybar.overrideAttrs (oldAttrs: {
     patches = (oldAttrs.patches or []) ++ [./waybar/idle-inhibitor-signal.patch];
   });
-  settings = import ./waybar/settings.nix {
-    inherit lib pkgs;
-    batteryEnabled = config.my.waybar.battery.enable;
-    powerProfilesEnabled = config.my.waybar.powerProfiles.enable;
-  };
 in {
-  options.my.waybar = {
-    battery.enable = lib.mkEnableOption "the Waybar battery status module";
-
-    powerProfiles.enable = lib.mkEnableOption "the Waybar power profiles daemon module";
-  };
-
-  config.programs.waybar = {
+  programs.waybar = {
     enable = true;
     package = waybarWithIdleInhibitorSignal;
-    settings.mainBar = settings;
+    settings.mainBar = import ./waybar/settings.nix {
+      inherit isLaptop lib pkgs powerProfilesEnabled;
+    };
     style =
       builtins.replaceStrings
       ["@background@" "@muted@" "@red@" "@yellow@" "@white@"]

@@ -1,4 +1,10 @@
-{lib, ...}: {
+{
+  lib,
+  username,
+  ...
+}: {
+  home-manager.users.${username}._module.args.isLaptop = true;
+
   services.tlp = {
     enable = true;
     # Expose TLP's profiles to the desktop and LAVD through the same D-Bus API.
