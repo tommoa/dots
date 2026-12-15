@@ -31,16 +31,18 @@
     "${config.xdg.cacheHome}/opencode" = "${localRoot}/.cache/opencode";
   };
   package = config.my.opencode.package;
-  localPackage = pkgs.symlinkJoin {
-    name = "opencode-with-local-state";
+  cliConfig = builtins.toJSON (import ../opencode/cli.nix);
+  # App-specific links keep state local without changing child tools' XDG roots.
+  initLocalState = "${pkgs.coreutils}/bin/mkdir -p -m 700 ${lib.escapeShellArgs (builtins.attrValues localPaths)}";
+  wrappedPackage = pkgs.symlinkJoin {
+    name = "opencode-configured";
     inherit (package) meta version;
     paths = [package];
     nativeBuildInputs = [pkgs.makeWrapper];
     postBuild = ''
-      # App-specific links keep state local without changing child tools' XDG
-      # roots (and consequently breaking a infra login's credential lookup).
       wrapProgram $out/bin/${package.meta.mainProgram or "opencode"} \
-        --run ${lib.escapeShellArg "${pkgs.coreutils}/bin/mkdir -p -m 700 ${lib.escapeShellArgs (builtins.attrValues localPaths)}"}
+        --set OPENCODE_CLI_CONFIG_CONTENT ${lib.escapeShellArg cliConfig} \
+        ${lib.optionalString localStateEnabled "--run ${lib.escapeShellArg initLocalState}"}
     '';
   };
   opencodeLiteLLMEnabled = config.my.opencode.enable && provider == "litellm";
@@ -102,11 +104,7 @@ in {
       enable = config.my.opencode.enable;
       enableMcpIntegration = true;
       skills = codexPlugins.skills;
-      package =
-        if localStateEnabled
-        then localPackage
-        else package;
-      tui.theme = "one-dark";
+      package = wrappedPackage;
       settings = {
         # Saved credentials and inherited API keys also activate built-in providers.
         enabled_providers = enabledProviders;
