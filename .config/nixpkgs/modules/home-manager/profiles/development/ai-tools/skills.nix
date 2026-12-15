@@ -6,6 +6,7 @@
 }: let
   provider = config.my.aiTools.provider;
   models = config.my.models;
+  cursorViaT3Enabled = config.programs.t3code.enable && (config.programs.t3code.userSettings.providerInstances.cursor.enabled or false);
   codexNoImplicitInvocationPolicy = pkgs.writeText "codex-skill-openai.yaml" ''
     policy:
       allow_implicit_invocation: false
@@ -30,17 +31,16 @@
   cursorGuidance = section ''
     ## Cursor
 
-    Use Cursor for work tasks only. Native subagents cannot select these models;
-    delegate via T3's `delegate_task` on the `cursor` instance, with IDs from
-    `orchestrator_capabilities`: Haiku with `thinking: true` and
-    `reasoning_effort: high`, Opus with `effort: high`. Without `delegate_task`,
-    ask once per session how to delegate.
+    Use Cursor for work tasks only. If the available tools cannot select the
+    requested delegate model, ask once per session how to delegate.
   '';
-  cursorViaT3Guidance = lib.optionalString config.my.cursor.enable (section ''
+  cursorViaT3Guidance = lib.optionalString cursorViaT3Enabled (section ''
     ## Cursor via T3
 
-    Cursor, an approved work provider for work tasks only, is available through
-    T3's `delegate_task` (`cursor` instance) when the user asks for it.
+    When delegating to Cursor and the T3 delegation tools are available,
+    use `delegate_task` on the `cursor` instance with IDs and options from
+    `orchestrator_capabilities`: Haiku with `thinking: true` and
+    `reasoning_effort: high`, Opus with `effort: high`.
   '');
   opencodeCursorGuidance = lib.optionalString config.my.opencode.cursorEnabled (section ''
     ## Cursor in OpenCode
@@ -79,7 +79,7 @@
     then "cli_proxy_api/"
     else "${provider}/";
   cursorModelSelectionSkill = modelSelectionSkill {
-    guidance = cursorGuidance;
+    guidance = cursorGuidance + cursorViaT3Guidance;
     roles = models.cursor;
   };
   codexModelSelectionSkill = harnessSkill "" "";

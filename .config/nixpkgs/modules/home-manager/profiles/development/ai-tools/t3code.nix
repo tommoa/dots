@@ -192,7 +192,7 @@ in {
     home.sessionVariables.T3CODE_HOME = lib.mkIf (localStateEnabled && config.programs.t3code.enable) localHome;
     home.packages = lib.optional (localStateEnabled && config.programs.t3code.enable) localBootstrap;
     programs.t3code = {
-      enable = true;
+      enable = lib.mkDefault true;
       package = cliPackage;
       mutableUserSettings = true;
       mutableClientSettings = true;
@@ -237,14 +237,14 @@ in {
     # Merge desktop preferences, normalize legacy client settings, and merge model
     # arrays before Home Manager merges ordinary preferences. Close the desktop
     # first to avoid its cached settings overwriting activation's changes.
-    home.activation.t3codeSettingsCompatibility = lib.mkIf (!localStateEnabled) (lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
+    home.activation.t3codeSettingsCompatibility = lib.mkIf (config.programs.t3code.enable && !localStateEnabled) (lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
       run ${lib.getExe pkgs.python3} ${settingsScript} "$HOME/.t3/userdata" ${modelSettings}
     '');
 
     # Home Manager's upstream module always merges into ~/.t3 on activation.
     # For shared homes, publish an immutable baseline instead and let each
     # container apply it once, preserving runtime edits between generations.
-    xdg.configFile."t3code/managed-settings.json" = lib.mkIf localStateEnabled {
+    xdg.configFile."t3code/managed-settings.json" = lib.mkIf (config.programs.t3code.enable && localStateEnabled) {
       source = managedSettings;
     };
     home.activation.t3codeLocalSettings = lib.mkIf (localStateEnabled && config.programs.t3code.enable) (lib.hm.dag.entryAfter ["linkGeneration"] ''
@@ -254,7 +254,7 @@ in {
     home.activation.t3codeClientSettingsActivation = lib.mkIf localStateEnabled (lib.mkForce (lib.hm.dag.entryAfter [] ""));
 
     # T3 rejects symlinked themes. Publish a regular file atomically instead.
-    home.activation.t3codeTheme = lib.mkIf (!localStateEnabled) (lib.hm.dag.entryAfter ["writeBoundary"] ''
+    home.activation.t3codeTheme = lib.mkIf (config.programs.t3code.enable && !localStateEnabled) (lib.hm.dag.entryAfter ["writeBoundary"] ''
       theme_dir="$HOME/.t3/userdata/themes"
       run mkdir -p "$theme_dir"
       run install -m 644 ${theme} "$theme_dir/.one-dark.json.tmp"

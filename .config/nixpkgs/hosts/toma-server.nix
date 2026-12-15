@@ -1,9 +1,5 @@
 # Home Manager settings shared by the toma-* work servers.
-{
-  config,
-  pkgs,
-  ...
-}: {
+{pkgs, ...}: {
   # The full development profile adds C/C++ tools that would shadow work tools.
   imports = map (profile: ../modules/home-manager/profiles/${profile}.nix) [
     "base"
@@ -28,16 +24,5 @@
   # volume. Pi has no local-state support yet.
   my.aiTools.localStateRoot = "/user";
   my.pi.enable = false;
-
-  # Without CLIProxyAPI here, text generation uses a low-effort native Codex agent.
-  programs.t3code.userSettings.textGenerationModelSelection = {
-    instanceId = "codex";
-    model = config.my.codex.subagentModel;
-    options = [
-      {
-        id = "reasoningEffort";
-        value = "low";
-      }
-    ];
-  };
+  programs.t3code.enable = false;
 }
