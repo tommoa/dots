@@ -99,20 +99,6 @@ detect_system() {
     fi
 }
 
-detect_home_config() {
-    local username="$(whoami)"
-
-    # Hostnames are intentionally not used here: an SSH session identifies a
-    # server even when that server has an arbitrary hostname.
-    if [ -n "$SSH_CLIENT" ] || [ -n "$SSH_TTY" ] || [ "$(ps -o comm= -p "$PPID")" = "sshd" ]; then
-        printf '%s@server\n' "$username"
-    elif [ "$username" = toma ]; then
-        printf '%s\n' "$username@work"
-    else
-        printf '%s\n' "$username@personal"
-    fi
-}
-
 show_modes() {
     print_info "Available update modes on ${SYSTEM_TYPE}:"
     if [ "$HAS_SYSTEM" = true ]; then
@@ -162,14 +148,13 @@ resolve_target() {
                 show_modes
                 exit 1
             fi
+            if [ -z "$config_override" ] && [ "$SYSTEM_TYPE" != linux ]; then
+                print_error "Specify a Home Manager configuration or use system mode on Darwin"
+                exit 1
+            fi
             MODE=home
-            TARGET_CONFIG="${config_override:-$(detect_home_config)}"
+            TARGET_CONFIG="${config_override:-$(whoami)@server}"
             FLAKE_ATTR=homeConfigurations
-            ;;
-        both)
-            print_error "The 'both' mode has been removed; integrated system configurations include Home Manager"
-            show_modes
-            exit 1
             ;;
         *)
             print_error "Invalid mode: $requested_mode"
@@ -268,11 +253,11 @@ validate_arista_target() {
     fi
 
     case "$SYSTEM_TYPE:$MODE:$TARGET_CONFIG" in
-        darwin:system:apollo|darwin:home:toma@work)
+        darwin:system:apollo)
             ;;
         *)
             print_error "Arista Browser Extension updates require the Darwin work configuration"
-            print_info "Use system 'apollo' or home 'toma@work' on Darwin"
+            print_info "Use system 'apollo' on Darwin"
             exit 1
             ;;
     esac
@@ -482,8 +467,7 @@ MODES:
   home      Update the home-manager configuration
 
 If MODE is omitted, system is selected when a system rebuild command is
-available; otherwise home-manager is selected.  The old 'both' mode is not
-supported because integrated system configurations include Home Manager.
+available; otherwise home-manager is selected. System updates include Home Manager.
 
 INPUT OPTIONS:
   --all           Refresh all automatic inputs (ignore automatic exclusions)
@@ -499,14 +483,14 @@ If the Cursor plugin registry lookup fails, automatic updates keep the current
 pin. An explicit --cursor-opencode-provider request fails instead.
 The Arista Browser Extension signs and publishes an unlisted AMO version, so it
 is never selected by --all. Use --arista-browser-extension explicitly for the
-apollo system or toma@work Home Manager configuration on Darwin.
+apollo system on Darwin.
 Flags are order-independent: exclusions win over inclusions, and --none wins
 over --all. Even with --none, flake.lock is reconciled with flake.nix before
 rebuilding; it can change when input declarations have changed.
 
 If CONFIG_NAME is provided, it is used instead of auto-detection.
-System configs use the hostname. Home configs use username@server over SSH;
-otherwise toma@work for user toma, and username@personal for other users.
+System configs default to the hostname. Home configs default to username@server
+on Linux and require an explicit name on Darwin.
 
 Examples:
   $0

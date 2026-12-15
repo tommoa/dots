@@ -55,17 +55,12 @@
     home-manager,
     ...
   }: let
-    zen-browser-module = inputs.zen-browser.homeModules.beta;
     hostOverlays = [
       (import ./overlays)
       (import ./flake-overlays inputs)
       inputs.llm-agents.overlays.shared-nixpkgs
     ];
 
-    # Path to agenix secrets (relative to flake)
-    secretsPath = ./secrets;
-
-    # Agenix home-manager module that also adds the CLI and defines secretsPath option
     agenix-module = {
       pkgs,
       lib,
@@ -75,50 +70,21 @@
 
       options.my.secretsPath = lib.mkOption {
         type = lib.types.path;
-        default = secretsPath;
+        default = ./secrets;
         readOnly = true;
         description = "Path to agenix secrets directory";
       };
 
-      config = {
-        home.packages = [inputs.agenix.packages.${pkgs.stdenv.hostPlatform.system}.default];
-      };
+      config.home.packages = [inputs.agenix.packages.${pkgs.stdenv.hostPlatform.system}.default];
     };
 
-    homeProfileModules = {
-      username,
-      homeDirectory,
-      profiles ? ["base" "development"],
-      extraModules ? [],
-      ...
-    }:
-      [
-        zen-browser-module
-        {home = {inherit username homeDirectory;};}
-      ]
-      ++ map (profile: ./modules/home-manager/profiles/${profile}.nix) profiles
-      ++ extraModules;
-
-    mkHomeConfig = args @ {
-      system,
-      timeZone ? "Australia/Sydney",
-      ...
-    }:
-      home-manager.lib.homeManagerConfiguration {
-        extraSpecialArgs = {inherit timeZone;};
-        pkgs = import nixpkgs {
-          inherit system;
-          config.allowUnfree = true;
-          overlays = hostOverlays;
-        };
-        modules = [agenix-module] ++ homeProfileModules args;
+    integratedHomeManager = {
+      nixpkgs.overlays = hostOverlays;
+      home-manager = {
+        useGlobalPkgs = true;
+        useUserPackages = true;
+        sharedModules = [agenix-module inputs.zen-browser.homeModules.beta];
       };
-
-    integratedHomeManager = homeConfig: extraUserModules: {
-      useGlobalPkgs = true;
-      useUserPackages = true;
-      sharedModules = [agenix-module];
-      users.${homeConfig.username}.imports = homeProfileModules homeConfig ++ extraUserModules;
     };
 
     t3codePolicyModule = platform: {pkgs, ...}: let
@@ -139,101 +105,15 @@
         environment.etc."t3code/policy.json".source = policy;
       };
 
-    # Helper function to create darwin configurations
-    mkDarwinConfig = {
-      hostConfig,
-      homeConfig,
-    }:
-      nix-darwin.lib.darwinSystem {
-        modules = [
-          hostConfig
-          (t3codePolicyModule "darwin")
-          inputs.agenix.darwinModules.default
-          home-manager.darwinModules.home-manager
-          {
-            nixpkgs.overlays = hostOverlays;
-            home-manager = integratedHomeManager homeConfig [
-              {
-                targets.darwin.copyApps.enable = false;
-                targets.darwin.linkApps.enable = true;
-              }
-            ];
-          }
-        ];
-        specialArgs = {
-          inherit inputs;
-          username = homeConfig.username;
-        };
-      };
-
-    # Helper function to create nixos configurations
-    mkNixosConfig = {
-      hostConfig,
-      homeConfig,
-    }:
-      nixpkgs.lib.nixosSystem {
-        modules = [
-          hostConfig
-          (t3codePolicyModule "linux")
-          inputs.agenix.nixosModules.default
-          home-manager.nixosModules.home-manager
-          ({config, ...}: {
-            nixpkgs.overlays = hostOverlays;
-            home-manager =
-              integratedHomeManager homeConfig []
-              // {
-                extraSpecialArgs.timeZone = config.time.timeZone;
-              };
-          })
-          # Let the configured user run update-nix's exact switch command
-          # without a password. The flake is user-writable, so this still
-          # grants root-equivalent access to that user.
-          ({config, ...}: {
-            security.sudo.extraRules = [
-              {
-                users = [homeConfig.username];
-                commands = [
-                  {
-                    # sudoers treats an unescaped `#` as the start of a comment.
-                    command = "/run/current-system/sw/bin/nixos-rebuild switch --flake ${homeConfig.homeDirectory}/.config/nixpkgs\\#${config.networking.hostName}";
-                    options = ["NOPASSWD"];
-                  }
-                ];
-              }
-            ];
-          })
-        ];
-        specialArgs = {
-          inherit inputs;
-          username = homeConfig.username;
-        };
-      };
-  in let
-    workHomeConfig = {
-      username = "toma";
-      homeDirectory = "/Users/toma";
-      extraModules = [{my.opencode.enableCursor = true;}];
-      profiles = [
-        "base"
-        "desktop"
-        "development"
-        "mail"
-        "obsidian"
-        "secrets/ai"
-        "secrets/ai-work"
-        "secrets/arista-report"
-        "secrets/deploy-keys"
-        "secrets/git-signing"
-        "ssh"
-        "ssh/work"
-        "work-browser"
-      ];
-    };
-
-    personalHomeConfig = {
-      username = "tommoa";
-      homeDirectory = "/home/tommoa";
-      profiles = [
+    personalDesktop = {
+      config,
+      username,
+      ...
+    }: let
+      home = config.users.users.${username}.home;
+    in {
+      home-manager.extraSpecialArgs.timeZone = config.time.timeZone;
+      home-manager.users.${username}.imports = map (profile: ./modules/home-manager/profiles/${profile}.nix) [
         "base"
         "desktop"
         "waybar"
@@ -248,91 +128,80 @@
         "ssh"
         "ssh/personal"
       ];
-    };
-  in {
-    # Standalone home-manager configurations
-    homeConfigurations = {
-      # Work desktop (macOS)
-      "toma@work" = mkHomeConfig (
-        workHomeConfig
-        // {
-          system = "aarch64-darwin";
-        }
-      );
 
-      # Personal desktop (Linux)
-      "tommoa@personal" = mkHomeConfig (
-        personalHomeConfig
-        // {
-          system = "x86_64-linux";
-        }
-      );
-
-      # Server deployments (headless)
-      "toma@server" = mkHomeConfig {
-        username = "toma";
-        homeDirectory = "/home/toma";
-        system = "x86_64-linux";
-        profiles = [];
-        extraModules = [./hosts/toma-server.nix];
-      };
-
-      "tommoa@server" = mkHomeConfig {
-        username = "tommoa";
-        homeDirectory = "/home/tommoa";
-        system = "x86_64-linux";
-        profiles = [];
-        extraModules = [./hosts/tommoa-server.nix];
-      };
-    };
-
-    # System configurations
-    darwinConfigurations."apollo" = mkDarwinConfig {
-      hostConfig = ./hosts/apollo.nix;
-      homeConfig = workHomeConfig;
-    };
-
-    nixosConfigurations."james" = mkNixosConfig {
-      hostConfig = ./hosts/james.nix;
-      homeConfig = personalHomeConfig;
-    };
-
-    nixosConfigurations."peter" = mkNixosConfig {
-      hostConfig = ./hosts/peter.nix;
-      homeConfig = personalHomeConfig;
-    };
-
-    # Formatter for `nix fmt`
-    formatter = {
-      x86_64-linux = (import nixpkgs {system = "x86_64-linux";}).alejandra;
-      aarch64-darwin = (import nixpkgs {system = "aarch64-darwin";}).alejandra;
-      aarch64-linux = (import nixpkgs {system = "aarch64-linux";}).alejandra;
-    };
-
-    # Packages
-    packages = let
-      systems = [
-        "x86_64-linux"
-        "aarch64-darwin"
-        "aarch64-linux"
-      ];
-      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
-    in
-      forAllSystems (
-        system: let
-          pkgs = import nixpkgs {
-            inherit system;
-            overlays = [(import ./overlays)];
-          };
-        in
-          nixpkgs.lib.optionalAttrs (system == "aarch64-darwin") (
+      # Match update-nix's exact switch command. The user-writable flake
+      # makes this root-equivalent access for the configured user.
+      security.sudo.extraRules = [
+        {
+          users = [username];
+          commands = [
             {
-              inherit (pkgs) arista-browser-extension;
+              # sudoers treats an unescaped `#` as the start of a comment.
+              command = "/run/current-system/sw/bin/nixos-rebuild switch --flake ${home}/.config/nixpkgs\\#${config.networking.hostName}";
+              options = ["NOPASSWD"];
             }
-            // nixpkgs.lib.optionalAttrs (pkgs.arista-browser-extension-signed != null) {
-              inherit (pkgs) arista-browser-extension-signed;
-            }
-          )
-      );
+          ];
+        }
+      ];
+    };
+
+    mkNixosConfig = host:
+      nixpkgs.lib.nixosSystem {
+        specialArgs = {
+          inherit inputs;
+          username = "tommoa";
+        };
+        modules = [
+          host
+          (t3codePolicyModule "linux")
+          inputs.agenix.nixosModules.default
+          home-manager.nixosModules.home-manager
+          integratedHomeManager
+          personalDesktop
+        ];
+      };
+
+    forAllSystems = nixpkgs.lib.genAttrs ["x86_64-linux" "aarch64-darwin" "aarch64-linux"];
+  in {
+    homeConfigurations."toma@server" = home-manager.lib.homeManagerConfiguration {
+      pkgs = import nixpkgs {
+        system = "x86_64-linux";
+        config.allowUnfree = true;
+        overlays = hostOverlays;
+      };
+      modules = [agenix-module ./hosts/toma-server.nix];
+    };
+
+    darwinConfigurations.apollo = nix-darwin.lib.darwinSystem {
+      specialArgs = {
+        inherit inputs;
+        username = "toma";
+      };
+      modules = [
+        ./hosts/apollo.nix
+        (t3codePolicyModule "darwin")
+        inputs.agenix.darwinModules.default
+        home-manager.darwinModules.home-manager
+        integratedHomeManager
+      ];
+    };
+
+    nixosConfigurations.james = mkNixosConfig ./hosts/james.nix;
+    nixosConfigurations.peter = mkNixosConfig ./hosts/peter.nix;
+
+    formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.alejandra);
+
+    packages = forAllSystems (system: let
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [(import ./overlays)];
+      };
+    in
+      nixpkgs.lib.optionalAttrs (system == "aarch64-darwin") (
+        {inherit (pkgs) arista-browser-extension;}
+        // nixpkgs.lib.optionalAttrs (pkgs.arista-browser-extension-signed != null) {
+          inherit (pkgs) arista-browser-extension-signed;
+        }
+      ));
   };
 }

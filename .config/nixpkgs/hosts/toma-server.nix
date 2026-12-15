@@ -13,6 +13,9 @@
     "ssh"
   ];
 
+  home.username = "toma";
+  home.homeDirectory = "/home/toma";
+
   my.opencode = {
     enable = true;
     enableCursor = true;

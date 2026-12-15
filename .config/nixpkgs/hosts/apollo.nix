@@ -34,8 +34,25 @@
     };
   in {
     imports = map (profile: ../modules/home-manager/profiles/${profile}.nix) [
+      "base"
+      "desktop"
+      "development"
       "development/cli-proxy-api/personal"
+      "mail"
+      "obsidian"
+      "secrets/ai"
+      "secrets/ai-work"
+      "secrets/arista-report"
+      "secrets/deploy-keys"
+      "secrets/git-signing"
+      "ssh"
+      "ssh/work"
+      "work-browser"
     ];
+
+    targets.darwin.copyApps.enable = false;
+    targets.darwin.linkApps.enable = true;
+    my.opencode.enableCursor = true;
 
     programs.t3code.userSettings =
       selectionsFor personalModel

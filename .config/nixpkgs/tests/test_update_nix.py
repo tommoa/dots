@@ -49,12 +49,11 @@ if name == "jq":
             os.kill(os.getpid(), signal.SIGINT)
         sys.exit(2)
     os.execv(os.environ["TEST_REAL_JQ"], [name, *args])
-if name in ("uname", "whoami", "hostname", "ps"):
+if name in ("uname", "whoami", "hostname"):
     values = {
         "uname": os.environ["TEST_SYSTEM"],
         "whoami": os.environ["TEST_USER"],
         "hostname": "arbitrary-host-492",
-        "ps": os.environ.get("TEST_PARENT", "zsh"),
     }
     print(values[name])
     sys.exit(0)
@@ -121,8 +120,7 @@ class UpdateNixScenarios:
         self.bin.mkdir()
         self.log = self.root / "commands.jsonl"
         self.env = os.environ.copy()
-        for key in ("SSH_CLIENT", "SSH_TTY", "NIX_FLAGS"):
-            self.env.pop(key, None)
+        self.env.pop("NIX_FLAGS", None)
         self.env.update({
             "HOME": str(self.home),
             "PATH": str(self.bin),
@@ -131,11 +129,11 @@ class UpdateNixScenarios:
             "TEST_USER": "toma",
             "TEST_INPUTS": json.dumps(INPUTS),
             "TEST_CONFIGS": json.dumps([
-                "arbitrary-host-492", "toma@server", "toma@work", "tommoa@personal",
+                "arbitrary-host-492", "apollo", "toma@server",
                 "custom@server", 'config with "quotes"',
             ]),
         })
-        for name in ("nix", "uname", "whoami", "hostname", "ps", "sudo", "home-manager", "bash"):
+        for name in ("nix", "uname", "whoami", "hostname", "sudo", "home-manager", "bash"):
             self.make_command(self.bin / name)
         (self.bin / "jq").symlink_to(jq)
         (self.bin / "cat").symlink_to(shutil.which("cat"))
@@ -203,23 +201,25 @@ class UpdateNixScenarios:
                 self.assertEqual(set(self.stages()) & set(PSEUDOS), DEFAULT_PSEUDOS)
                 (self.bin / rebuild).unlink()
 
-    def test_ssh_server_detection_does_not_depend_on_hostname(self):
-        for signal in ("SSH_CLIENT", "SSH_TTY", "TEST_PARENT"):
-            with self.subTest(signal=signal):
-                self.env[signal] = "sshd" if signal == "TEST_PARENT" else "present"
-                self.run_script()
-                self.assertIn(str(self.flake) + "#toma@server", self.events[-1]["args"])
-                self.assertEqual(self.selected_inputs(), set(INPUTS) - {
-                    "nixpkgs-darwin", "nix-darwin", "zen-browser",
-                })
-                self.env.pop(signal)
+    def test_linux_home_defaults_to_current_users_server(self):
+        self.env["TEST_USER"] = "custom"
+        self.run_script()
+        self.assertIn(str(self.flake) + "#custom@server", self.events[-1]["args"])
+        self.assertEqual(
+            self.selected_inputs(),
+            set(INPUTS)
+            - {
+                "nixpkgs-darwin",
+                "nix-darwin",
+                "zen-browser",
+            },
+        )
+        self.assertEqual(set(self.stages()) & set(PSEUDOS), DEFAULT_PSEUDOS)
 
-    def test_local_user_defaults(self):
-        for user, config in (("toma", "toma@work"), ("tommoa", "tommoa@personal")):
-            with self.subTest(user=user):
-                self.env["TEST_USER"] = user
-                self.run_script("--none")
-                self.assertIn(str(self.flake) + "#" + config, self.events[-1]["args"])
+    def test_darwin_home_never_defaults_to_linux_server(self):
+        self.env["TEST_SYSTEM"] = "Darwin"
+        self.run_script("home", success=False)
+        self.assert_no_updates()
 
     def test_system_without_home_manager_cli(self):
         (self.bin / "home-manager").unlink()
@@ -244,7 +244,6 @@ class UpdateNixScenarios:
         self.assertIn(str(self.flake) + '#config with "quotes"', self.events[-1]["args"])
 
     def test_explicit_include_overrides_server_and_platform_defaults(self):
-        self.env["SSH_TTY"] = "present"
         self.run_script("--zen-browser", "--nix-darwin")
         self.assertIn("zen-browser", self.selected_inputs())
         self.assertIn("nix-darwin", self.selected_inputs())
@@ -269,7 +268,6 @@ class UpdateNixScenarios:
                 self.assertIn("WARNING", output)
 
     def test_all_bypasses_filters_and_runs_pseudos_before_activation(self):
-        self.env["SSH_TTY"] = "present"
         self.run_script("--all", "--no-nixpkgs")
         self.assertEqual(self.selected_inputs(), set(INPUTS) - {"nixpkgs"})
         stages = self.stages()
@@ -287,34 +285,12 @@ class UpdateNixScenarios:
         self.assertEqual(self.stages()[-1], "activate")
 
     def test_pseudo_only_refresh(self):
-        for pseudo in PSEUDOS:
+        for pseudo in AUTOMATIC_PSEUDOS:
             with self.subTest(pseudo=pseudo):
-                if pseudo in EXPLICIT_ONLY_PSEUDOS:
-                    self.env["TEST_SYSTEM"] = "Darwin"
                 self.run_script("--none", "--" + pseudo)
                 self.assertNotIn("update", self.stages())
                 self.assertEqual(set(self.stages()) & set(PSEUDOS), {pseudo})
                 self.assertLess(self.stages().index(pseudo), self.stages().index("activate"))
-                if pseudo == "arista-browser-extension":
-                    event = next(e for e in self.events if e["stage"] == pseudo)
-                    self.assertEqual(event["command"], "bash")
-                    self.assertEqual(event["args"], [str(self.flake / PSEUDOS[pseudo])])
-                    self.assertEqual(event["arista_flake_dir"], str(self.flake))
-                    self.assertFalse(any(
-                        e["command"] == "nix" and e["args"][0] == "run"
-                        for e in self.events
-                    ))
-                self.env["TEST_SYSTEM"] = "Linux"
-
-    def test_default_pseudos_refresh_for_every_home_config(self):
-        for config in ("toma@work", "toma@server"):
-            with self.subTest(config=config):
-                self.run_script("home", config)
-                stages = self.stages()
-                self.assertEqual(set(stages) & set(PSEUDOS), DEFAULT_PSEUDOS)
-                for pseudo in DEFAULT_PSEUDOS:
-                    self.assertEqual(stages.count(pseudo), 1)
-                    self.assertLess(stages.index(pseudo), stages.index("activate"))
 
     def test_cursor_keeps_pin_and_activates_when_automatic_lookup_fails(self):
         metadata = self.use_real_cursor_updater()
@@ -324,7 +300,7 @@ class UpdateNixScenarios:
                 self.env["TEST_FAIL"] = CURSOR_PSEUDO if failure == "offline" else ""
                 # A stream of two JSON strings isn't one stable version.
                 self.env["TEST_NPM_OUTPUT"] = '"0.10.1"\n"0.10.2"'
-                output = self.run_script("home", "tommoa@personal", *flags)
+                output = self.run_script("home", "toma@server", *flags)
                 self.assertIn("keeping the current pin", output)
                 self.assertEqual(metadata.read_text(), original)
                 self.assertEqual(self.stages().count(CURSOR_PSEUDO), 1)
@@ -377,15 +353,16 @@ class UpdateNixScenarios:
 
     def test_arista_is_explicit_only_even_with_all(self):
         self.env["TEST_SYSTEM"] = "Darwin"
-        self.run_script("--all")
+        self.make_command(self.bin / "darwin-rebuild")
+        self.run_script("system", "apollo", "--all")
         self.assertNotIn("arista-browser-extension", self.stages())
 
-        self.run_script("--all", "--arista-browser-extension")
+        self.run_script("system", "apollo", "--all", "--arista-browser-extension")
         self.assertEqual(self.stages().count("arista-browser-extension"), 1)
 
     def test_arista_rejects_non_work_targets_before_updates(self):
         self.env["TEST_CONFIGS"] = json.dumps([
-            "toma@work", "custom@server", "other-host",
+            "toma@server", "custom@server", "other-host",
         ])
         cases = (
             (("--arista-browser-extension",), "Linux"),
@@ -406,9 +383,15 @@ class UpdateNixScenarios:
     def test_arista_allows_apollo_system_target_on_darwin(self):
         self.env["TEST_SYSTEM"] = "Darwin"
         self.make_command(self.bin / "darwin-rebuild")
-        self.env["TEST_CONFIGS"] = json.dumps(["apollo"])
         self.run_script("system", "apollo", "--none", "--arista-browser-extension")
-        self.assertIn("arista-browser-extension", self.stages())
+        pseudo = "arista-browser-extension"
+        self.assertNotIn("update", self.stages())
+        self.assertEqual(set(self.stages()) & set(PSEUDOS), {pseudo})
+        self.assertLess(self.stages().index(pseudo), self.stages().index("activate"))
+        event = next(e for e in self.events if e["stage"] == pseudo)
+        self.assertEqual(event["command"], "bash")
+        self.assertEqual(event["args"], [str(self.flake / PSEUDOS[pseudo])])
+        self.assertEqual(event["arista_flake_dir"], str(self.flake))
 
     def test_explicit_pseudo_exclusion_wins_over_all_and_include(self):
         self.run_script("--all", "--no-obsidian-headless", "--obsidian-headless")
@@ -434,7 +417,7 @@ class UpdateNixScenarios:
                 self.assertLess(self.stages().index(event["stage"]), self.stages().index("lock"))
 
     def test_bad_arguments_and_unknown_resources_fail_before_updates(self):
-        for args in (("both",), ("invalid",), ("home", "toma@work", "extra"),
+        for args in (("both",), ("invalid",), ("home", "toma@server", "extra"),
                      ("--",), ("--no-",),
                      ("--missing-input",), ("--no-missing-input",),
                      ("--model-benchmarks",), ("--no-model-benchmarks",),
@@ -455,8 +438,9 @@ class UpdateNixScenarios:
 
     def test_missing_arista_updater_source_fails_before_updates(self):
         self.env["TEST_SYSTEM"] = "Darwin"
+        self.make_command(self.bin / "darwin-rebuild")
         (self.flake / PSEUDOS["arista-browser-extension"]).unlink()
-        self.run_script("--arista-browser-extension", success=False)
+        self.run_script("system", "apollo", "--arista-browser-extension", success=False)
         self.assert_no_updates()
 
     def test_preflight_failures_do_not_mutate_lock(self):
@@ -475,8 +459,9 @@ class UpdateNixScenarios:
                 self.assertNotIn("activate", self.stages())
 
         self.env["TEST_SYSTEM"] = "Darwin"
+        self.make_command(self.bin / "darwin-rebuild")
         self.env["TEST_FAIL"] = "arista-browser-extension"
-        self.run_script("--arista-browser-extension", success=False)
+        self.run_script("system", "apollo", "--arista-browser-extension", success=False)
         self.assertEqual(self.stages()[-1], "arista-browser-extension")
         self.assertNotIn("activate", self.stages())
 
