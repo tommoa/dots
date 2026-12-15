@@ -25,7 +25,7 @@
   liteLLMGuidance = section ''
     ## Provider
 
-    All models here come from LiteLLM, an approved work provider.
+    LiteLLM is the default model provider for this work profile.
   '';
   cursorGuidance = section ''
     ## Cursor
@@ -42,6 +42,17 @@
     Cursor, an approved work provider for work tasks only, is available through
     T3's `delegate_task` (`cursor` instance) when the user asks for it.
   '');
+  opencodeCursorGuidance = lib.optionalString config.my.opencode.cursorEnabled (section ''
+    ## Cursor in OpenCode
+
+    Cursor is an additional provider for work tasks only. On a Cursor route,
+    prefer `cursor/${models.cursor.subagent}` for ordinary subagents and
+    `cursor/${models.cursor.coordinator}` for new coordinators. Confirm model
+    IDs and exact variant labels with OpenCode's models tool. When the user
+    explicitly asks for a model or variant, use `provider/model#variant` with
+    OpenCode's `subagent` tool if available. Cursor's native Task bridge does
+    not pass through model or effort overrides.
+  '');
   modelSelectionSkill = {
     guidance,
     roles,
@@ -51,12 +62,13 @@
     [config.my.aiTools.profile roles.subagent roles.coordinator models.reasoningEffort guidance]
     (builtins.readFile ../ai-skills/model-selection/SKILL.md);
   # OpenCode and Pi list models under their provider ID; Codex does not.
-  harnessSkill = providerPrefix:
+  harnessSkill = providerPrefix: extraGuidance:
     modelSelectionSkill {
       guidance =
         lib.optionalString (models.routePrefix != "") routesGuidance
         + lib.optionalString (provider == "litellm") liteLLMGuidance
-        + cursorViaT3Guidance;
+        + cursorViaT3Guidance
+        + extraGuidance;
       roles = {
         coordinator = providerPrefix + models.coordinator;
         subagent = providerPrefix + models.subagent;
@@ -70,9 +82,9 @@
     guidance = cursorGuidance;
     roles = models.cursor;
   };
-  codexModelSelectionSkill = harnessSkill "";
-  opencodeModelSelectionSkill = harnessSkill providerPrefix;
-  piModelSelectionSkill = harnessSkill providerPrefix;
+  codexModelSelectionSkill = harnessSkill "" "";
+  opencodeModelSelectionSkill = harnessSkill providerPrefix opencodeCursorGuidance;
+  piModelSelectionSkill = harnessSkill providerPrefix "";
   sharedSkillSources = {
     api-design-evaluation = ../ai-skills/api-design-evaluation;
     architectural-decision-record = ../ai-skills/architectural-decision-record;

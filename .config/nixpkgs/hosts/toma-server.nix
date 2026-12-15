@@ -19,6 +19,7 @@
 
   my.opencode = {
     enable = true;
+    enableCursor = true;
     package = pkgs.opencode2;
     disablePythonFormatters = true;
   };

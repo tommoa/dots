@@ -212,6 +212,7 @@
     workHomeConfig = {
       username = "toma";
       homeDirectory = "/Users/toma";
+      extraModules = [{my.opencode.enableCursor = true;}];
       profiles = [
         "base"
         "desktop"

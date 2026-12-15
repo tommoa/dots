@@ -9,8 +9,9 @@
     if provider == "cli-proxy-api"
     then "cli_proxy_api"
     else provider;
+  inherit (config.my.opencode) cursorEnabled;
   # ChatGPT goes through the configured provider, never direct.
-  enabledProviders = lib.optional (providerID != "none") providerID;
+  enabledProviders = lib.optional (providerID != "none") providerID ++ lib.optional cursorEnabled "cursor";
   retiredIntegrations = lib.filter (id: !(lib.elem id enabledProviders)) [
     "anthropic"
     "google"
@@ -50,6 +51,7 @@
     cp ${../opencode/models.ts} "$out/opencode/models.ts"
   '';
   opencodeLiteLLMDir = "${opencodeLiteLLMSource}/opencode/litellm";
+  cursorPlugin = lib.importJSON ../../../../../packages/cursor-opencode-provider/metadata.json;
   codexPlugins = import ../opencode/codex-plugins.nix {
     inherit lib pkgs;
     plugins = config.my.opencode.codexPlugins;
@@ -75,6 +77,14 @@ in {
       type = lib.types.bool;
       default = false;
       description = "Whether to disable Python formatters (ruff, uv) in opencode";
+    };
+    enableCursor = lib.mkEnableOption "Cursor as an additional OpenCode provider on work profiles";
+    cursorEnabled = lib.mkOption {
+      type = lib.types.bool;
+      internal = true;
+      readOnly = true;
+      default = config.my.opencode.enable && config.my.opencode.enableCursor && config.my.aiTools.profile == "work";
+      description = "Whether OpenCode loads the Cursor provider for this profile";
     };
     package = lib.mkPackageOption pkgs "opencode2" {};
     enable = lib.mkOption {
@@ -135,7 +145,8 @@ in {
               shell = pkgs.runtimeShell;
               path = lib.makeBinPath [pkgs.python3 pkgs.tmux];
             };
-          };
+          }
+          ++ lib.optional cursorEnabled "${cursorPlugin.name}@${cursorPlugin.version}";
         formatter =
           {
             alejandra = {
