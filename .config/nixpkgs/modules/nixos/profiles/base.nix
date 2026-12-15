@@ -1,6 +1,8 @@
 {
+  config,
   lib,
   pkgs,
+  username,
   ...
 }: {
   imports = [
@@ -68,8 +70,17 @@
   security.pam.services.login.enableGnomeKeyring = true;
   security.pam.services.gdm-autologin.enableGnomeKeyring = true;
 
-  # Default shell
-  users.defaultUserShell = pkgs.zsh;
+  age.secrets.login-hash.file = ../../../secrets/misc/login-hash.age;
+  users = {
+    defaultUserShell = pkgs.zsh;
+    mutableUsers = false;
+    users.${username} = {
+      isNormalUser = true;
+      description = "Tom Hill Almeida";
+      hashedPasswordFile = config.age.secrets.login-hash.path;
+      extraGroups = ["networkmanager" "wheel"];
+    };
+  };
 
   environment.loginShellInit = ''
     if [ -e $HOME/.profile ]

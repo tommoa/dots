@@ -1,6 +1,6 @@
 {
-  config,
   pkgs,
+  username,
   ...
 }: {
   imports = [
@@ -19,21 +19,7 @@
 
     my.impermanence.cleanup.enable = true;
 
-    age.secrets.login-hash.file = ../secrets/misc/login-hash.age;
-    users.mutableUsers = false;
-    users.users.tommoa = {
-      isNormalUser = true;
-      description = "Tom Hill Almeida";
-      hashedPasswordFile = config.age.secrets.login-hash.path;
-      extraGroups = [
-        "networkmanager"
-        "wheel"
-      ];
-      shell = pkgs.zsh;
-      packages = [];
-    };
-
-    home-manager.users.tommoa = {
+    home-manager.users.${username} = {
       # Automatic login needs a separate secret to unlock the keyring.
       imports = map (profile: ../modules/home-manager/profiles/${profile}.nix) [
         "secrets/keyring-unlock"
@@ -44,7 +30,7 @@
     };
 
     services.greetd.settings.initial_session = {
-      user = "tommoa";
+      user = username;
       command = "uwsm start hyprland.desktop";
     };
   };

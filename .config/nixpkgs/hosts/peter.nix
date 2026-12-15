@@ -1,8 +1,4 @@
-{
-  config,
-  pkgs,
-  ...
-}: let
+{username, ...}: let
   palette = import ../themes/one-dark.nix;
 in {
   nixpkgs.hostPlatform = "x86_64-linux";
@@ -18,10 +14,6 @@ in {
 
   my.impermanence.cleanup.enable = true;
 
-  age.secrets.login-hash.file = ../secrets/misc/login-hash.age;
-  users.mutableUsers = false;
-  users.users.tommoa.hashedPasswordFile = config.age.secrets.login-hash.path;
-
   networking.hostName = "peter";
   time.timeZone = "Australia/Sydney";
 
@@ -33,19 +25,8 @@ in {
     "/dev/input/by-path/platform-i8042-serio-0-event-kbd"
   ];
 
-  users.users.tommoa = {
-    isNormalUser = true;
-    description = "Tom Hill Almeida";
-    extraGroups = [
-      "networkmanager"
-      "wheel"
-    ];
-    shell = pkgs.zsh;
-    packages = [];
-  };
-
   # Select the AMD CPU sensor on Peter's hardware.
-  home-manager.users.tommoa.programs.waybar.settings.mainBar.temperature."hwmon-path-abs" = "/sys/devices/pci0000:00/0000:00:18.3/hwmon";
+  home-manager.users.${username}.programs.waybar.settings.mainBar.temperature."hwmon-path-abs" = "/sys/devices/pci0000:00/0000:00:18.3/hwmon";
 
   # Apply the selected ANSI palette so tuigreet's named colours use its shades.
   console.colors = with palette; [
