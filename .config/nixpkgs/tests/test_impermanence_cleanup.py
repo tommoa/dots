@@ -96,72 +96,6 @@ class MountNamespaceTests(unittest.TestCase):
                              mount(301, uuid='another-filesystem')] for key in self.mounts}
         self.assertEqual(self.inspect(), set())
 
-    @unittest.skipUnless(shutil.which('unshare') and shutil.which('mount') and hasattr(os, 'setns'),
-                         'Linux namespace tools and Python setns are required')
-    def test_real_namespace_with_no_proc_or_executables_is_fully_read(self):
-        probe = subprocess.run(['unshare', '--user', '--map-root-user', '--mount', 'true'],
-                               capture_output=True, text=True)
-        if probe.returncode:
-            self.skipTest('Unprivileged user/mount namespaces are unavailable: ' + probe.stderr.strip())
-        root = Path(self.temporary.name) / 'isolated-root'
-        root.mkdir()
-        # The driver keeps the host root. Its child pivots into an empty tmpfs
-        # and detaches the old root, leaving no /proc, /nix or executables.
-        # All mounts occur inside disposable user/mount namespaces.
-        code = '''
-import ctypes, importlib.util, os, signal, subprocess, sys, traceback
-from pathlib import Path
-spec = importlib.util.spec_from_file_location('cleanup', sys.argv[1])
-cleanup = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(cleanup)
-libc = ctypes.CDLL(None, use_errno=True)
-reader, writer = os.pipe()
-child = os.fork()
-if child == 0:
-    os.close(reader)
-    try:
-        os.unshare(os.CLONE_NEWNS)
-        subprocess.run(['mount', '--make-rprivate', '/'], check=True)
-        subprocess.run(['mount', '-t', 'tmpfs', 'tmpfs', sys.argv[2]], check=True)
-        os.chdir(sys.argv[2])
-        os.mkdir('old-root')
-        if libc.pivot_root(b'.', b'old-root') != 0:
-            raise OSError(ctypes.get_errno(), 'pivot_root failed')
-        os.chdir('/')
-        if libc.umount2(b'/old-root', 2) != 0:
-            raise OSError(ctypes.get_errno(), 'detach old root failed')
-        os.rmdir('/old-root')
-        assert not os.path.exists('/proc') and not os.path.exists('/nix')
-        os.write(writer, b'R')
-        signal.pause()
-    except BaseException:
-        traceback.print_exc()
-    finally:
-        os._exit(1)
-os.close(writer)
-try:
-    assert os.read(reader, 1) == b'R', 'isolated child failed'
-    namespace = os.open(f'/proc/{child}/ns/mnt', os.O_RDONLY)
-    proc = os.open('/proc', os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        table = cleanup.namespace_mountinfo(namespace, proc)
-        assert len(table.splitlines()) == 1, table
-        assert ' / / ' in table and ' - tmpfs ' in table, table
-        print('ISOLATED_PROBE_OK')
-    finally:
-        os.close(namespace)
-        os.close(proc)
-finally:
-    os.close(reader)
-    os.kill(child, signal.SIGKILL)
-    os.waitpid(child, 0)
-'''
-        result = subprocess.run(['unshare', '--user', '--map-root-user', '--mount',
-                                 sys.executable, '-c', code, str(SCRIPT), str(root)],
-                                capture_output=True, text=True, timeout=20)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('ISOLATED_PROBE_OK', result.stdout)
-
     @unittest.skipUnless(shutil.which('findmnt'), 'findmnt is required for the kernel-table regression')
     def test_kernel_thread_namespace_without_executables_is_parsed_on_host(self):
         proc = Path(self.temporary.name) / 'kernel-proc'
@@ -217,10 +151,9 @@ finally:
         with patch.object(cleanup.os, 'stat', side_effect=denied), self.assertRaises(PermissionError):
             self.inspect()
 
-    @unittest.skipUnless(shutil.which('unshare') and shutil.which('mount') and
-                         shutil.which('findmnt') and hasattr(os, 'setns'),
+    @unittest.skipUnless(shutil.which('unshare') and shutil.which('mount') and hasattr(os, 'setns'),
                          'Linux namespace tools and Python setns are required')
-    def test_real_detached_chroot_refuses_even_when_namespace_contains_only_tmpfs(self):
+    def test_real_probe_reads_empty_tmpfs_but_refuses_detached_chroot(self):
         probe = subprocess.run(['unshare', '--user', '--map-root-user', '--mount', 'true'],
                                capture_output=True, text=True)
         if probe.returncode:
@@ -271,6 +204,8 @@ if child == 0:
         os.chdir('/')
         if libc.umount2(b'/old-root', 2) != 0:
             raise OSError(ctypes.get_errno(), 'detach old root failed')
+        os.rmdir('/old-root')
+        assert not os.path.exists('/proc') and not os.path.exists('/nix')
         os.write(writer, (str(held) + '\\n').encode())
         signal.pause()
     except SystemExit:
@@ -292,7 +227,8 @@ try:
     proc = os.open('/proc', os.O_RDONLY | os.O_DIRECTORY)
     try:
         table = cleanup.namespace_mountinfo(namespace, proc)
-        assert len(table.splitlines()) == 1 and ' - tmpfs ' in table, table
+        assert len(table.splitlines()) == 1, table
+        assert ' / / ' in table and ' - tmpfs ' in table, table
     finally:
         os.close(namespace)
         os.close(proc)
@@ -524,16 +460,14 @@ class CommandTests(unittest.TestCase):
         self.target_active = True
         self.fail_command = None
         self.blank_readonly = True
-        self.mounted = set(range(256, 261))
-        self.mount_checks = 0
-        self.mount_after_planning = False
+        self.mount_after_planning = None
         self.wrong_mount = False
         self.proc = Path(self.temporary.name) / 'proc'
         host = namespace(self.proc, 100, 100)
         recovery = namespace(self.proc, 200, 200)
         self.host_namespace = host.read_text()
         self.recovery_namespace = recovery.read_text()
-        self.foreign_mounted = set()
+        self.mounts = {self.host_namespace: set(range(256, 261)), self.recovery_namespace: set()}
         self.namespace_checks = 0
         self.namespace_failure = False
 
@@ -544,14 +478,11 @@ class CommandTests(unittest.TestCase):
             if self.namespace_failure:
                 raise subprocess.CalledProcessError(1, args)
             identity = os.pread(pass_fds[0], 65536, 0).decode()
-            if identity == self.recovery_namespace:
+            ids = self.mounts[identity]
+            if identity == self.mount_after_planning:
                 self.namespace_checks += 1
-                if self.mount_after_planning and self.namespace_checks == 2:
-                    self.foreign_mounted.add(301)
-                ids = self.foreign_mounted
-            else:
-                self.assertEqual(identity, self.host_namespace)
-                ids = self.mounted
+                if self.namespace_checks == 2:
+                    ids.add(301)
             return json.dumps({'filesystems': [mount(i) for i in ids]})
         if args[0] == 'systemctl':
             return self.failed_units
@@ -578,13 +509,7 @@ class CommandTests(unittest.TestCase):
         if args[:3] == ('btrfs', 'subvolume', 'delete'):
             del self.records[int(args[-2])]
 
-    def mounted_subvolumes(self, _):
-        self.mount_checks += 1
-        if self.mount_after_planning and self.mount_checks == 2:
-            self.mounted.add(301)
-        return self.mounted
-
-    def invoke(self, apply=False, use_namespace_probe=False):
+    def invoke(self, apply=False):
         args = ['--uuid', UUID, '--layout', str(self.layout), '--report', str(self.report)]
         if apply:
             args.append('--apply')
@@ -598,10 +523,7 @@ class CommandTests(unittest.TestCase):
                 returncode=0 if self.target_active else 1)))
             stack.enter_context(patch.object(cleanup, 'output', side_effect=self.output))
             stack.enter_context(patch.object(cleanup, 'run', side_effect=self.run_command))
-            if use_namespace_probe:
-                stack.enter_context(patch.object(cleanup, 'PROC_ROOT', self.proc))
-            else:
-                stack.enter_context(patch.object(cleanup, 'mounted_subvolumes', side_effect=self.mounted_subvolumes))
+            stack.enter_context(patch.object(cleanup, 'PROC_ROOT', self.proc))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             cleanup.main(args)
 
@@ -682,7 +604,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(json.loads(self.report.read_text())['deleted_ids'], [300])
 
     def test_target_mounted_after_planning_is_not_deleted(self):
-        self.mount_after_planning = True
+        self.mount_after_planning = self.host_namespace
         with self.assertRaisesRegex(ValueError, 'Target became mounted'):
             self.invoke(apply=True)
         self.assertEqual(self.deletions(), [])
@@ -690,22 +612,22 @@ class CommandTests(unittest.TestCase):
     def test_private_namespace_mount_rejects_entire_plan(self):
         for identifier in [300, 301]:
             with self.subTest(identifier=identifier):
-                self.foreign_mounted = {identifier}
+                self.mounts[self.recovery_namespace] = {identifier}
                 with self.assertRaisesRegex(ValueError, 'protected or mounted'):
-                    self.invoke(apply=True, use_namespace_probe=True)
+                    self.invoke(apply=True)
                 self.assertEqual(self.deletions(), [])
                 self.assertEqual(self.commands[-1], ('umount', str(self.top)))
 
     def test_target_mounted_privately_after_planning_is_not_deleted(self):
-        self.mount_after_planning = True
+        self.mount_after_planning = self.recovery_namespace
         with self.assertRaisesRegex(ValueError, 'Target became mounted'):
-            self.invoke(apply=True, use_namespace_probe=True)
+            self.invoke(apply=True)
         self.assertEqual(self.deletions(), [])
 
     def test_namespace_inspection_failure_prevents_deletion_and_unmounts(self):
         self.namespace_failure = True
         with self.assertRaises(subprocess.CalledProcessError):
-            self.invoke(apply=True, use_namespace_probe=True)
+            self.invoke(apply=True)
         self.assertEqual(self.deletions(), [])
         self.assertEqual(self.commands[-1], ('umount', str(self.top)))
 
