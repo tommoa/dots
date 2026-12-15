@@ -6,7 +6,6 @@
     ./ai-tools/local-state.nix
     ./ai-tools/models.nix
     ./ai-tools/opencode.nix
-    ./ai-tools/pi.nix
     ./ai-tools/skills.nix
   ];
 
@@ -20,8 +19,8 @@
       type = lib.types.enum ["none" "litellm" "cli-proxy-api"];
       default = "none";
       description = ''
-        Model provider shared by Codex, OpenCode and Pi. `none` leaves Codex on
-        its direct login and disables OpenCode and Pi by default; the module
+        Model provider shared by Codex and OpenCode. `none` leaves Codex on
+        its direct login and disables OpenCode by default; the module
         implementing the selected provider configures each harness.
       '';
     };

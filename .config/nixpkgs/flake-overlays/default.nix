@@ -46,5 +46,4 @@ in {
   inherit (llmAgents) codex cursor-agent opencode2;
   inherit t3code;
   t3code-desktop = llmAgents.t3code-desktop.override {inherit t3code;};
-  pi-coding-agent = llmAgents.pi;
 }

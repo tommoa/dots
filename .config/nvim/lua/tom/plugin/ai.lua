@@ -123,13 +123,6 @@ return {
         desc = "Toggle the CLI (ai toggle)",
       },
       {
-        "<leader>ap",
-        function()
-          require("sidekick.cli").toggle({ name = "pi", focus = true })
-        end,
-        desc = "Toggle the CLI (ai toggle)",
-      },
-      {
         "<leader>au",
         function()
           require("sidekick.cli").toggle({ name = "cursor", focus = true })

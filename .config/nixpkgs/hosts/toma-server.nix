@@ -23,9 +23,7 @@
     disablePythonFormatters = true;
   };
 
-  # Homes are NFS-shared, so AI tool state lives on each server's local /user
-  # volume. Pi has no local-state support yet.
+  # Homes are NFS-shared, so AI tool state lives on each server's local /user volume.
   my.aiTools.localStateRoot = "/user";
-  my.pi.enable = false;
   programs.t3code.enable = false;
 }

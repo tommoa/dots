@@ -61,7 +61,7 @@
     ["@profile@" "@subagent-model@" "@coordinator-model@" "@reasoning-effort@" "@provider-guidance@\n"]
     [config.my.aiTools.profile roles.subagent roles.coordinator models.reasoningEffort guidance]
     (builtins.readFile ../ai-skills/model-selection/SKILL.md);
-  # OpenCode and Pi list models under their provider ID; Codex does not.
+  # OpenCode lists models under their provider ID; Codex does not.
   harnessSkill = providerPrefix: extraGuidance:
     modelSelectionSkill {
       guidance =
@@ -84,7 +84,6 @@
   };
   codexModelSelectionSkill = harnessSkill "" "";
   opencodeModelSelectionSkill = harnessSkill providerPrefix opencodeCursorGuidance;
-  piModelSelectionSkill = harnessSkill providerPrefix "";
   sharedSkillSources = {
     api-design-evaluation = ../ai-skills/api-design-evaluation;
     architectural-decision-record = ../ai-skills/architectural-decision-record;
@@ -136,19 +135,10 @@
       inherit source;
     })
   explicitSkills;
-  piSkillFiles =
-    lib.mapAttrs' (
-      name: source:
-        lib.nameValuePair ".pi/agent/skills/${name}" {
-          inherit source;
-        }
-    )
-    (sharedSkillSources // {model-selection = pkgs.writeTextDir "SKILL.md" piModelSelectionSkill;});
 in {
   config = {
     my.cursor.skills = lib.mkIf config.my.cursor.enable (skillSourcesByHarness.cursor // explicitSkills);
     home.file = lib.mkMerge [
-      (lib.mkIf config.my.pi.enable ({".pi/agent/AGENTS.md".source = ../context.md;} // piSkillFiles))
       (lib.mkIf config.programs.codex.enable codexSkillFiles)
       {
         ".codex/AGENTS.md" = {
