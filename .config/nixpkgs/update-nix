@@ -9,7 +9,6 @@ set -e
 NIX_FLAGS="--extra-experimental-features nix-command --extra-experimental-features flakes $NIX_FLAGS"
 
 FLAKE_DIR="${HOME}/.config/nixpkgs"
-DEFAULT_EXCLUDED_INPUTS="obsidian-headless"
 
 # Dash does not implement Bash's $'...' quoting.  printf also gives these
 # values the same escape sequences when the script is run by /bin/sh.
@@ -271,9 +270,6 @@ resource_selected() {
     if [ "$USE_ALL" = true ]; then
         return 0
     fi
-    if list_contains "$DEFAULT_EXCLUDED_INPUTS" "$input"; then
-        return 1
-    fi
 
     case "$SYSTEM_TYPE:$TARGET_CONFIG:$input" in
         linux:*:nixpkgs-darwin|linux:*:nix-darwin)
@@ -396,12 +392,11 @@ available; otherwise home-manager is selected. System updates include Home Manag
 INPUT OPTIONS:
   --all           Refresh all automatic inputs (ignore automatic exclusions)
   --none          Refresh only explicitly included inputs
-  --<input>       Include <input> (overrides default and smart exclusions)
+  --<input>       Include <input> (overrides automatic exclusions)
   --no-<input>    Exclude <input> (takes precedence over inclusion)
 
-By default, these resources are excluded: ${DEFAULT_EXCLUDED_INPUTS}
-Smart exclusions also skip nix-darwin inputs on Linux and zen-browser for
-server configurations.
+By default, Linux skips nixpkgs-darwin and nix-darwin, and server configurations
+skip zen-browser.
 Packages with packages/<input>/update.sh use the same flags as flake inputs.
 Temporary upstream lookup failures keep the current pin on automatic updates
 (including --all). Explicit --<input> requests and local failures stop the update.
@@ -428,7 +423,6 @@ Examples:
   $0 --none
   $0 --none --nixpkgs
   $0 --none --cursor-opencode-provider
-  $0 --none --obsidian-headless
   $0 --none --arista-browser-extension
 EOF
 }
