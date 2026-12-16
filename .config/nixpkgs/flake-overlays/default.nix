@@ -1,10 +1,7 @@
 inputs: _self: super: let
-  unstable = import inputs.nixpkgs-unstable {
-    system = super.stdenv.hostPlatform.system;
-    config.allowUnfree = true;
-  };
-
-  llmAgents = inputs.llm-agents.packages.${super.stdenv.hostPlatform.system};
+  inherit (super.stdenv.hostPlatform) system;
+  unstable = inputs.nixpkgs-unstable.legacyPackages.${system};
+  llmAgents = inputs.llm-agents.packages.${system};
 
   t3code = llmAgents.t3code.override {
     # A desktop without a local service needs no bundled provider CLIs.

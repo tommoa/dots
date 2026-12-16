@@ -176,17 +176,12 @@
 
     formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.alejandra);
 
-    packages = forAllSystems (system: let
-      pkgs = import nixpkgs {
-        inherit system;
-        overlays = [(import ./overlays)];
-      };
+    packages.aarch64-darwin = let
+      inherit (inputs.self.darwinConfigurations.apollo) pkgs;
     in
-      nixpkgs.lib.optionalAttrs (system == "aarch64-darwin") (
-        {inherit (pkgs) arista-browser-extension;}
-        // nixpkgs.lib.optionalAttrs (pkgs.arista-browser-extension-signed != null) {
-          inherit (pkgs) arista-browser-extension-signed;
-        }
-      ));
+      {inherit (pkgs) arista-browser-extension;}
+      // nixpkgs.lib.optionalAttrs (pkgs.arista-browser-extension-signed != null) {
+        inherit (pkgs) arista-browser-extension-signed;
+      };
   };
 }
