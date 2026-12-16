@@ -5,8 +5,9 @@
   ...
 }: let
   corporate = config.my.aiTools.profile == "work";
+  host = "127.0.0.1";
   port = 8317;
-  url = "http://127.0.0.1:${toString port}";
+  url = "http://${host}:${toString port}";
   baseUrl = "${url}/v1";
   accounts = config.accounts.email.accounts;
   accountPriorities = {
@@ -31,15 +32,12 @@
     cp ${./ai-providers/routing.ts} "$out/ai-providers/routing.ts"
   '';
   proxyHome = "${config.home.homeDirectory}/.cli-proxy-api";
-  proxyRuntimeBase = "${proxyHome}/base.json";
-  proxyRuntimeConfig = "${proxyHome}/config.json";
-  proxyConfigBase = (pkgs.formats.json {}).generate "cli-proxy-api-config.json" {
+  baseConfig = (pkgs.formats.json {}).generate "cli-proxy-api-config.json" {
     # Keep the proxy local: the OAuth tokens are subscription credentials and
     # the unauthenticated downstream API is intentionally not exposed to the
     # network. Client authentication would not isolate applications running as
     # the same user, but would duplicate a secret into their environments.
-    host = "127.0.0.1";
-    inherit port;
+    inherit host port;
     auth-dir = proxyHome;
     debug = false;
     logging-to-file = true;
@@ -59,30 +57,20 @@
     max-retry-credentials = 0;
     ws-auth = true;
   };
-  aiProxyOptions = (pkgs.formats.json {}).generate "cli-proxy-api-ai-proxy-options.json" {
-    inherit (import ./ai-tools/ai-proxy.nix config.home.homeDirectory) apiKeyEnv baseUrl headers keyFile routeOverrides;
-  };
-  proxyConfigGeneratorSource = pkgs.runCommandLocal "cli-proxy-api-config-generator" {} ''
-    mkdir -p "$out/cli-proxy-api" "$out/ai-providers"
-    cp ${./cli-proxy-api/config.ts} "$out/cli-proxy-api/config.ts"
-    cp ${./ai-providers/routing.ts} "$out/ai-providers/routing.ts"
-  '';
-  proxyConfigRefresh = pkgs.writeShellApplication {
-    name = "cli-proxy-api-refresh";
-    runtimeInputs = [
-      pkgs.bun
-      pkgs.flock
-    ];
-    text = ''
-      exec flock "${proxyRuntimeConfig}.lock" \
-        bun run ${proxyConfigGeneratorSource}/cli-proxy-api/config.ts \
-          "${proxyRuntimeBase}" ${aiProxyOptions} "${proxyRuntimeConfig}"
-    '';
-  };
-  proxyConfig =
+
+  # Corporate discovery adds credentials and models at runtime. Subscription-only
+  # hosts can run directly from the read-only configuration in the Nix store.
+  runtimeConfig = "${proxyHome}/config.json";
+  serviceConfig =
     if corporate
-    then proxyRuntimeConfig
-    else proxyConfigBase;
+    then runtimeConfig
+    else baseConfig;
+  serviceArgs = [proxyBinary "-config" serviceConfig];
+  serviceEnvironment = {
+    MANAGEMENT_PASSWORD = "local";
+    MANAGEMENT_STATIC_PATH = "${proxyHome}/static";
+  };
+
   applyAccountPriorities = pkgs.writeShellApplication {
     name = "cli-proxy-api-apply-priorities";
     runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.jq];
@@ -97,148 +85,109 @@
   codexLogin = pkgs.writeShellApplication {
     name = "cli-proxy-api-codex-login";
     text = ''
-      ${proxyBinary} -config "${proxyConfigBase}" -codex-login "$@"
+      ${proxyBinary} -config "${baseConfig}" -codex-login "$@"
       exec ${applyAccountPriorities}/bin/cli-proxy-api-apply-priorities
     '';
   };
 in {
-  config = {
-    my.aiTools.provider = "cli_proxy_api";
-    home.packages =
-      [
-        proxyPackage
-        applyAccountPriorities
-        codexLogin
-      ]
-      ++ lib.optional corporate proxyConfigRefresh;
+  config = lib.mkMerge [
+    {
+      my.aiTools.provider = "cli_proxy_api";
+      home.packages = [proxyPackage applyAccountPriorities codexLogin];
 
-    home.activation.cliProxyApiDirectories = lib.hm.dag.entryAfter ["writeBoundary"] ''
-      run mkdir -p "${proxyHome}/logs"
-      run chmod 700 "${proxyHome}" "${proxyHome}/logs"
-    '';
+      home.activation.cliProxyApiDirectories = lib.hm.dag.entryAfter ["writeBoundary"] ''
+        run mkdir -p "${proxyHome}/logs"
+        run chmod 700 "${proxyHome}" "${proxyHome}/logs"
+      '';
 
-    home.activation.cliProxyApiAccountPriorities = lib.hm.dag.entryAfter ["cliProxyApiDirectories"] ''
-      run ${applyAccountPriorities}/bin/cli-proxy-api-apply-priorities
-    '';
+      home.activation.cliProxyApiAccountPriorities = lib.hm.dag.entryAfter ["cliProxyApiDirectories"] ''
+        run ${applyAccountPriorities}/bin/cli-proxy-api-apply-priorities
+      '';
 
-    # Keep discovered models available between activation and the next refresh.
-    home.activation.cliProxyApiRuntimeConfig = lib.mkIf corporate (
-      lib.hm.dag.entryAfter ["cliProxyApiDirectories"] ''
-        run ${pkgs.flock}/bin/flock "${proxyRuntimeConfig}.lock" sh -c '
-          umask 077
-          # Overwrite config.json only when the declarative base changed or
-          # the cache is missing. Otherwise leave the previously-discovered
-          # model list intact until the next successful refresh.
-          if ! ${pkgs.diffutils}/bin/cmp -s ${proxyConfigBase} "${proxyRuntimeBase}" \
-              || [ ! -s "${proxyRuntimeConfig}" ]; then
-            ${pkgs.coreutils}/bin/cp ${proxyConfigBase} "${proxyRuntimeConfig}"
-            ${pkgs.coreutils}/bin/chmod 600 "${proxyRuntimeConfig}"
-          fi
-          # base.json is the generator input; keep it in lock-step with the
-          # active declarative config so the next refresh starts from truth.
-          ${pkgs.coreutils}/bin/cp ${proxyConfigBase} "${proxyRuntimeBase}"
-          ${pkgs.coreutils}/bin/chmod 600 "${proxyRuntimeBase}"
-        '
-      ''
-    );
-
-    programs.codex.settings = lib.mkIf config.programs.codex.enable {
-      model_provider = "cli_proxy_api";
-      model_providers.cli_proxy_api = {
-        name = "CLIProxyAPI (subscriptions + ai-proxy)";
-        base_url = baseUrl;
-        # Keep ChatGPT authentication active for account identity.
-        # The loopback-only proxy uses its own upstream OAuth credentials.
-        requires_openai_auth = true;
-        wire_api = "responses";
-        supports_websockets = true;
-      };
-    };
-
-    programs.opencode.settings = lib.mkIf config.programs.opencode.enable {
-      plugins = [
-        {
-          package = "${opencodeProxySource}/opencode/cli-proxy-api";
-          options = {inherit baseUrl;};
-        }
-      ];
-      providers.cli_proxy_api = {
-        package = "@opencode/ai/providers/openai/responses";
-        name =
-          if corporate
-          then "CLIProxyAPI (subscriptions + ai-proxy)"
-          else "CLIProxyAPI (Codex subscriptions)";
-        settings = {
-          baseURL = baseUrl;
-          # The SDK requires a value even though the loopback proxy does not
-          # authenticate local clients.
-          apiKey = "local";
+      programs.codex.settings = lib.mkIf config.programs.codex.enable {
+        model_provider = "cli_proxy_api";
+        model_providers.cli_proxy_api = {
+          name = "CLIProxyAPI (subscriptions + ai-proxy)";
+          base_url = baseUrl;
+          # Keep ChatGPT authentication active for account identity.
+          # The loopback-only proxy uses its own upstream OAuth credentials.
+          requires_openai_auth = true;
+          wire_api = "responses";
+          supports_websockets = true;
         };
       };
-    };
 
-    programs.t3code.userSettings = lib.mkIf config.programs.t3code.enable {
-      usageLimitSources.cli-proxy-api = {
-        kind = "cliproxy";
-        label = "Local CLIProxyAPI";
-        inherit url;
-        managementKey = "local";
-        enabled = true;
-      };
-      # T3 silently falls back to the default agent if the generator is absent.
-      textGenerators.cli-proxy-titles = {
-        kind = "openaiCompatible";
-        label = "Local CLIProxyAPI";
-        inherit baseUrl;
-        enabled = true;
-      };
-    };
-
-    launchd.agents.cli-proxy-api = lib.mkIf pkgs.stdenv.isDarwin {
-      enable = true;
-      config = {
-        ProgramArguments = [proxyBinary "-config" proxyConfig];
-        EnvironmentVariables = {
-          MANAGEMENT_PASSWORD = "local";
-          MANAGEMENT_STATIC_PATH = "${proxyHome}/static";
-        };
-        WorkingDirectory = proxyHome;
-        RunAtLoad = true;
-        KeepAlive = true;
-        ThrottleInterval = 5;
-        StandardOutPath = "${proxyHome}/logs/stdout.log";
-        StandardErrorPath = "${proxyHome}/logs/stderr.log";
-      };
-    };
-
-    launchd.agents.cli-proxy-api-refresh = lib.mkIf (pkgs.stdenv.isDarwin && corporate) {
-      enable = true;
-      config = {
-        ProgramArguments = ["${proxyConfigRefresh}/bin/cli-proxy-api-refresh"];
-        WorkingDirectory = proxyHome;
-        RunAtLoad = true;
-        StartInterval = 180;
-        StandardOutPath = "${proxyHome}/logs/refresh-stdout.log";
-        StandardErrorPath = "${proxyHome}/logs/refresh-stderr.log";
-      };
-    };
-
-    systemd.user.services.cli-proxy-api = lib.mkIf pkgs.stdenv.isLinux {
-      Unit = {
-        Description = "CLIProxyAPI local subscription proxy";
-        After = ["network-online.target"];
-      };
-      Service = {
-        Environment = [
-          "MANAGEMENT_PASSWORD=local"
-          "MANAGEMENT_STATIC_PATH=${proxyHome}/static"
+      programs.opencode.settings = lib.mkIf config.programs.opencode.enable {
+        plugins = [
+          {
+            package = "${opencodeProxySource}/opencode/cli-proxy-api";
+            options = {inherit baseUrl;};
+          }
         ];
-        ExecStart = "${proxyBinary} -config ${proxyConfig}";
-        Restart = "on-failure";
-        RestartSec = 5;
-        WorkingDirectory = proxyHome;
+        providers.cli_proxy_api = {
+          package = "@opencode/ai/providers/openai/responses";
+          name =
+            if corporate
+            then "CLIProxyAPI (subscriptions + ai-proxy)"
+            else "CLIProxyAPI (Codex subscriptions)";
+          settings = {
+            baseURL = baseUrl;
+            # The SDK requires a value even though the loopback proxy does not
+            # authenticate local clients.
+            apiKey = "local";
+          };
+        };
       };
-      Install.WantedBy = ["default.target"];
-    };
-  };
+
+      programs.t3code.userSettings = lib.mkIf config.programs.t3code.enable {
+        usageLimitSources.cli-proxy-api = {
+          kind = "cliproxy";
+          label = "Local CLIProxyAPI";
+          inherit url;
+          managementKey = "local";
+          enabled = true;
+        };
+        # T3 silently falls back to the default agent if the generator is absent.
+        textGenerators.cli-proxy-titles = {
+          kind = "openaiCompatible";
+          label = "Local CLIProxyAPI";
+          inherit baseUrl;
+          enabled = true;
+        };
+      };
+
+      launchd.agents.cli-proxy-api = lib.mkIf pkgs.stdenv.isDarwin {
+        enable = true;
+        config = {
+          ProgramArguments = serviceArgs;
+          EnvironmentVariables = serviceEnvironment;
+          WorkingDirectory = proxyHome;
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 5;
+          StandardOutPath = "${proxyHome}/logs/stdout.log";
+          StandardErrorPath = "${proxyHome}/logs/stderr.log";
+        };
+      };
+
+      systemd.user.services.cli-proxy-api = lib.mkIf pkgs.stdenv.isLinux {
+        Unit = {
+          Description = "CLIProxyAPI local subscription proxy";
+          After = ["network-online.target"];
+        };
+        Service = {
+          Environment = lib.mapAttrsToList (name: value: "${name}=${value}") serviceEnvironment;
+          ExecStart = lib.escapeShellArgs serviceArgs;
+          Restart = "on-failure";
+          RestartSec = 5;
+          WorkingDirectory = proxyHome;
+        };
+        Install.WantedBy = ["default.target"];
+      };
+    }
+    (lib.mkIf corporate (import ./cli-proxy-api/discovery.nix {
+      inherit lib pkgs proxyHome baseConfig runtimeConfig;
+      aiProxy = import ./ai-tools/ai-proxy.nix config.home.homeDirectory;
+    }))
+  ];
 }
