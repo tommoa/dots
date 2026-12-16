@@ -72,10 +72,6 @@ in {
         message = "The impermanence profile requires a Btrfs root filesystem.";
       }
       {
-        assertion = config.boot.initrd.systemd.enable;
-        message = "The impermanence profile requires a systemd initrd.";
-      }
-      {
         assertion =
           config.fileSystems."/nix".fsType
           == "btrfs"

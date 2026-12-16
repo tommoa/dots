@@ -1,5 +1,5 @@
 diff --git a/image.go b/image.go
-index 39c0930..ec15f1b 100644
+index 52e28ca..5e1e99e 100644
 --- a/image.go
 +++ b/image.go
 @@ -8,6 +8,7 @@ import (
@@ -7,11 +7,11 @@ index 39c0930..ec15f1b 100644
  	"image/png"
  	"io"
 +	"strings"
+ 	"sync/atomic"
  
- 	"git.sr.ht/~rockorager/vaxis/log"
- 	"git.sr.ht/~rockorager/vaxis/octreequant"
-@@ -16,6 +17,96 @@ import (
- 	"golang.org/x/image/draw"
+ 	"go.rockorager.dev/vaxis/log"
+@@ -15,6 +16,96 @@ import (
+ 	"go.rockorager.dev/vaxis/sixel"
  )
  
 +// placeholderChar is the kitty Unicode placeholder character U+10EEEE.
@@ -107,35 +107,18 @@ index 39c0930..ec15f1b 100644
  // Alpha value that we consider to be transparent enough to use default
  // background color
  const transparentEnough = 50
-@@ -86,6 +177,12 @@ func (k *KittyImage) Draw(win Window) {
- 	if atomicLoad(&k.encoding) {
+@@ -140,6 +231,10 @@ func (k *KittyImage) Draw(win Window) {
+ 		k.Resize(k.reqW, k.reqH)
  		return
  	}
-+
 +	if k.vx.inTmux {
 +		k.drawUnicodePlaceholder(win)
 +		return
 +	}
-+
  	col, row := win.Origin()
  	log.Trace("placing kitty image at cell %d,%d", col, row)
  	// the pid is a 32 bit number where the high 16bits are the width and
-@@ -97,10 +194,12 @@ func (k *KittyImage) Draw(win Window) {
- 			atomicStore(&k.uploaded, true)
- 			k.buf.Reset()
- 		}
--		fmt.Fprintf(w, "\x1B_Ga=p,i=%d,p=%d,C=1\x1B\\", k.id, pid)
-+		seq := fmt.Sprintf("\x1B_Ga=p,i=%d,p=%d,C=1\x1B\\", k.id, pid)
-+		io.WriteString(w, seq)
- 	}
- 	deleteFunc := func(w io.Writer) {
--		fmt.Fprintf(w, "\x1B_Ga=d,d=i,i=%d,p=%d\x1B\\", k.id, pid)
-+		seq := fmt.Sprintf("\x1B_Ga=d,d=i,i=%d,p=%d\x1B\\", k.id, pid)
-+		io.WriteString(w, seq)
- 	}
- 	placement := &placement{
- 		col:      col,
-@@ -114,9 +213,100 @@ func (k *KittyImage) Draw(win Window) {
+@@ -168,8 +263,97 @@ func (k *KittyImage) Draw(win Window) {
  	k.vx.graphicsNext = append(k.vx.graphicsNext, placement)
  }
  
@@ -226,92 +209,52 @@ index 39c0930..ec15f1b 100644
 +
  // Destroy deletes this image from memory
  func (k *KittyImage) Destroy() {
--	fmt.Fprintf(k.vx.console, "\x1B_Ga=d,d=I,i=%d\x1B\\", k.id)
-+	var seq string
 +	if k.vx.inTmux {
-+		seq = tmuxWrap(fmt.Sprintf("\x1B_Ga=d,d=I,i=%d,q=2\x1B\\", k.id))
-+	} else {
-+		seq = fmt.Sprintf("\x1B_Ga=d,d=I,i=%d\x1B\\", k.id)
-+	}
-+	io.WriteString(k.vx.console, seq)
- }
- 
- func (k *KittyImage) CellSize() (w int, h int) {
-@@ -122,6 +313,55 @@ func (k *KittyImage) CellSize() (w int, h int) {
- 	return k.w, k.h
- }
- 
-+// ResizeExact resizes the image to exactly wxh cells. Unlike Resize, this
-+// intentionally does not preserve aspect ratio. Use this when the caller is
-+// translating a terminal image protocol placement that already specified the
-+// exact cell footprint.
-+func (k *KittyImage) ResizeExact(w int, h int) {
-+	if w <= 0 || h <= 0 {
++		k.vx.writeControlString(tmuxWrap(fmt.Sprintf("\x1B_Ga=d,d=I,i=%d,q=2\x1B\\", k.id)))
 +		return
 +	}
-+	cellPixW := k.vx.winSize.XPixel / k.vx.winSize.Cols
-+	cellPixH := k.vx.winSize.YPixel / k.vx.winSize.Rows
-+	img := image.NewRGBA(image.Rect(0, 0, w*cellPixW, h*cellPixH))
-+	draw.CatmullRom.Scale(img, img.Rect, k.img, k.img.Bounds(), draw.Over, nil)
-+	k.w = w
-+	k.h = h
-+
-+	atomicStore(&k.encoding, true)
-+	go func() {
-+		defer atomicStore(&k.encoding, false)
-+		buf := bytes.NewBuffer(nil)
-+		wc := base64.NewEncoder(base64.StdEncoding, buf)
-+		err := png.Encode(wc, img)
-+		if err != nil {
-+			log.Error("couldn't encode kitty image: %v", err)
-+			return
-+		}
-+		wc.Close()
-+		b := make([]byte, 4096)
-+		atomicStore(&k.uploaded, false)
-+		for buf.Len() > 0 {
-+			n, err := buf.Read(b)
-+			if err == io.EOF {
-+				break
-+			}
-+			m := 1
-+			if buf.Len() == 0 {
-+				m = 0
-+			}
-+			var seq string
-+			if k.vx.inTmux {
-+				seq = tmuxWrap(fmt.Sprintf("\x1B_Gf=100,i=%d,m=%d,q=2;%s\x1B\\", k.id, m, string(b[:n])))
-+			} else {
-+				seq = fmt.Sprintf("\x1B_Gf=100,i=%d,m=%d;%s\x1B\\", k.id, m, string(b[:n]))
-+			}
-+			k.buf.WriteString(seq)
-+		}
-+		k.vx.PostEventBlocking(Redraw{})
-+	}()
+ 	k.vx.writeControlString(fmt.Sprintf("\x1B_Ga=d,d=I,i=%d\x1B\\", k.id))
+ }
+ 
+@@ -208,6 +392,22 @@ func (k *KittyImage) Resize(w int, h int) {
+ 		k.h += 1
+ 	}
+ 
++	k.encode(img)
 +}
 +
- // Resizes the image to fit within the wxh area. The image will not be
- // upscaled, nor will it's aspect ratio be changed. Resizing will be done in a
- // separate goroutine. A [Redraw] event will be posted when complete
-@@ -166,7 +356,13 @@ func (k *KittyImage) Resize(w int, h int) {
++// ResizeExact preserves the cell footprint requested by an embedded terminal.
++func (k *KittyImage) ResizeExact(w, h int) {
++	cellW, cellH := k.vx.cellPixelSize()
++	if w <= 0 || h <= 0 || cellW <= 0 || cellH <= 0 {
++		return
++	}
++	img := image.NewRGBA(image.Rect(0, 0, w*cellW, h*cellH))
++	scaleNearest(img, k.img)
++	k.w, k.h = w, h
++	k.encode(img)
++}
++
++func (k *KittyImage) encode(img image.Image) {
+ 	atomicStore(&k.encoding, true)
+ 	go func() {
+ 		defer atomicStore(&k.encoding, false)
+@@ -231,7 +431,11 @@ func (k *KittyImage) Resize(w int, h int) {
  			if buf.Len() == 0 {
  				m = 0
  			}
 -			fmt.Fprintf(k.buf, "\x1B_Gf=100,i=%d,m=%d;%s\x1B\\", k.id, m, string(b[:n]))
-+			var seq string
 +			if k.vx.inTmux {
-+				seq = tmuxWrap(fmt.Sprintf("\x1B_Gf=100,i=%d,m=%d,q=2;%s\x1B\\", k.id, m, string(b[:n])))
++				k.buf.WriteString(tmuxWrap(fmt.Sprintf("\x1B_Gf=100,i=%d,m=%d,q=2;%s\x1B\\", k.id, m, b[:n])))
 +			} else {
-+				seq = fmt.Sprintf("\x1B_Gf=100,i=%d,m=%d;%s\x1B\\", k.id, m, string(b[:n]))
++				fmt.Fprintf(k.buf, "\x1B_Gf=100,i=%d,m=%d;%s\x1B\\", k.id, m, b[:n])
 +			}
-+			k.buf.WriteString(seq)
  		}
  		k.vx.PostEventBlocking(Redraw{})
  	}()
- }
 diff --git a/placeholder_test.go b/placeholder_test.go
 new file mode 100644
-index 0000000..75494d2
+index 0000000..0e7b831
 --- /dev/null
 +++ b/placeholder_test.go
 @@ -0,0 +1,166 @@
@@ -505,18 +448,18 @@ index 0000000..a9805c3
 +	return "\x1bPtmux;" + escaped + "\x1b\\"
 +}
 diff --git a/vaxis.go b/vaxis.go
-index a6980d6..1b3192c 100644
+index a0ffccf..3e5a570 100644
 --- a/vaxis.go
 +++ b/vaxis.go
-@@ -131,6 +131,7 @@ type Vaxis struct {
+@@ -176,6 +176,7 @@ type Vaxis struct {
  	userCursorStyle  CursorStyle
  
  	xtwinops bool
 +	inTmux   bool // running inside tmux; kitty graphics need DCS passthrough
  
  	withTty     string
- 	withConsole console.Console
-@@ -373,6 +374,11 @@ outer:
+ 	withConsole Console
+@@ -437,6 +438,11 @@ outer:
  		}
  	}
  

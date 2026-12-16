@@ -1,0 +1,15 @@
+--- a/lib/watchers/fsevents.go
++++ b/lib/watchers/fsevents.go
+@@ -57,9 +57,10 @@
+ func (w *darwinWatcher) Configure(root string) error {
+-	dev, err := fsevents.DeviceForPath(root)
++	_, err := fsevents.DeviceForPath(root)
+ 	if err != nil {
+ 		return err
+ 	}
+-	w.w.Device = dev
++	// Paths are absolute. Setting Device would interpret them relative to
++	// the volume root, duplicating the mount point on non-root volumes.
+ 	w.w.Paths = []string{root}
+ 	start_err := w.w.Start()
+ 	if start_err != nil {

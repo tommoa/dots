@@ -20,10 +20,13 @@
   boot.kernelPackages = lib.mkDefault pkgs.linuxPackages_latest;
 
   # Improved scheduler for games.
-  services.scx = {
+  services.scx-loader = {
     enable = true;
-    package = pkgs.scx.rustscheds;
-    scheduler = "scx_lavd";
+    config = {
+      default_sched = "scx_lavd";
+      # Use LAVD's own slice defaults instead of scx-loader's shorter slice.
+      scheds.scx_lavd.auto_mode = lib.mkDefault ["--autopilot"];
+    };
   };
 
   # Networking/interconnectivity
@@ -84,5 +87,5 @@
     fi
   '';
 
-  system.stateVersion = "26.05";
+  system.stateVersion = "26.11";
 }

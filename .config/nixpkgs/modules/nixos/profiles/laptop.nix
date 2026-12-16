@@ -35,11 +35,11 @@
   };
 
   # Let LAVD follow the profiles advertised by tlp-pd.
-  services.scx.extraArgs = ["--autopower"];
+  services.scx-loader.config.scheds.scx_lavd.auto_mode = ["--autopower"];
 
   # LAVD stops trying to connect after ten failed D-Bus reads. Start it after
   # tlp-pd is ready; use graphical.target because tlp-pd starts after multi-user.
-  systemd.services.scx = {
+  systemd.services.scx_loader = {
     wantedBy = lib.mkForce ["graphical.target"];
     wants = ["tlp-pd.service"];
     after = ["tlp-pd.service"];

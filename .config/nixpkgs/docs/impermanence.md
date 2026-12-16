@@ -16,8 +16,8 @@ supplies the root mount options and the persistent subvolume mounts below;
 remove duplicate declarations for those mounts from generated hardware config.
 
 Import the hardware module, the NixOS base profile and the impermanence profile
-in the host definition and set `boot.initrd.systemd.enable = true`. The profile
-resets the root by default and leaves automatic cleanup disabled until you opt in.
+in the host definition. The profile resets the root by default and leaves
+automatic cleanup disabled until you opt in.
 
 Define the hostname, user and declarative login credentials. Register the host
 in `flake.nix` through `mkNixosConfig`, selecting a suitable Home Manager

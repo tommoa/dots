@@ -1,33 +1,34 @@
-diff --git a/widgets/term/csi.go b/widgets/term/csi.go
-index c1fb462..3fae424 100644
---- a/widgets/term/csi.go
-+++ b/widgets/term/csi.go
-@@ -355,6 +355,7 @@ func (vt *Model) ed(ps int) {
- 				vt.activeScreen[r][col].erase(vt.cursor.Style.Background)
- 			}
+diff --git a/widgets/term/action.go b/widgets/term/action.go
+index 484febd..03686eb 100644
+--- a/widgets/term/action.go
++++ b/widgets/term/action.go
+@@ -41,7 +41,11 @@ func applySequence(vt *Model, seq ansi.Sequence) {
+ 			sixelAction{seq: seq}.apply(vt)
  		}
-+		vt.clearGraphics()
+ 	case ansi.APC:
+-		vt.postEvent(EventAPC{Payload: seq.Data})
++		if strings.HasPrefix(seq.Data, "G") {
++			vt.handleKittyGraphics(seq.Data)
++		} else {
++			vt.postEvent(EventAPC{Payload: seq.Data})
++		}
  	}
  }
  
 diff --git a/widgets/term/image.go b/widgets/term/image.go
-index c5e6dac..a0ca35f 100644
+index b5d7235..00d2cc7 100644
 --- a/widgets/term/image.go
 +++ b/widgets/term/image.go
-@@ -11,13 +11,18 @@ type Image struct {
- 		row int
- 		col int
- 	}
--	img   image.Image
--	vaxii []*vaxisImage
-+	img     image.Image
-+	vaxii   []*vaxisImage
-+	kittyID uint32 // kitty graphics image ID (0 = sixel or unset)
-+	cols    int    // requested kitty placement width in cells
-+	rows    int    // requested kitty placement height in cells
-+	kitty   *kittyPlacement
+@@ -16,6 +16,8 @@ type Image struct {
+ 	cols      int
+ 	img       image.Image
+ 	vaxii     []*vaxisImage
++	kittyID   uint32
++	kitty     *kittyPlacement
  }
  
+ type positionedImage struct {
+@@ -27,8 +29,9 @@ type positionedImage struct {
  type vaxisImage struct {
  	// A handle on the vaxis that created this image. This is in case
  	// multiple vaxis instances are connected to the same term widget
@@ -37,12 +38,14 @@ index c5e6dac..a0ca35f 100644
 +	vxImage   vaxis.Image
 +	renderKey string
  }
+ 
+ func (img *Image) destroy() {
 diff --git a/widgets/term/kitty.go b/widgets/term/kitty.go
 new file mode 100644
-index 0000000..04fe4db
+index 0000000..aca430b
 --- /dev/null
 +++ b/widgets/term/kitty.go
-@@ -0,0 +1,585 @@
+@@ -0,0 +1,579 @@
 +package term
 +
 +import (
@@ -56,7 +59,7 @@ index 0000000..04fe4db
 +	"strconv"
 +	"strings"
 +
-+	"git.sr.ht/~rockorager/vaxis/log"
++	"go.rockorager.dev/vaxis/log"
 +)
 +
 +// kittyParams holds parsed parameters from a kitty graphics APC payload.
@@ -404,11 +407,11 @@ index 0000000..04fe4db
 +		params.srcX, params.srcY, params.srcW, params.srcH, bounds.Dx(), bounds.Dy())
 +}
 +
-+func (img *Image) resolveKittyImage(parentCols, parentRows int) (image.Image, string) {
++func (img *Image) resolveKittyImage(col, row, parentCols, parentRows int) (image.Image, string) {
 +	if img.kitty == nil {
 +		return img.img, "plain"
 +	}
-+	plan := resolveKittyRenderPlan(img.img, img.kitty.params, img.origin.col, img.origin.row, parentCols, parentRows)
++	plan := resolveKittyRenderPlan(img.img, img.kitty.params, col, row, parentCols, parentRows)
 +	cropped := cropKittyImageToDisplay(img.img, img.kitty.params, plan.displayWidth, plan.displayHeight)
 +	if cropped == nil {
 +		return nil, ""
@@ -417,7 +420,6 @@ index 0000000..04fe4db
 +}
 +
 +// handleKittyGraphics processes a kitty graphics APC payload.
-+// Called from Model.update() when an APC starting with 'G' is received.
 +// The caller holds vt.mu.
 +func (vt *Model) handleKittyGraphics(payload string) {
 +	params, data, err := parseKittyGraphics(payload)
@@ -553,6 +555,7 @@ index 0000000..04fe4db
 +			kitty:   &kittyPlacement{params: displayParams},
 +		}
 +		termImg.origin.row = imgRow
++		termImg.sourceRow = vt.activeScreen.scrollbackLen() + imgRow
 +		termImg.origin.col = imgCol
 +		vt.graphics = append(vt.graphics, termImg)
 +	}
@@ -577,6 +580,7 @@ index 0000000..04fe4db
 +		kitty:   &kittyPlacement{params: params},
 +	}
 +	termImg.origin.row = int(vt.cursor.row)
++	termImg.sourceRow = vt.activeScreen.scrollbackLen() + int(vt.cursor.row)
 +	termImg.origin.col = int(vt.cursor.col)
 +	vt.graphics = append(vt.graphics, termImg)
 +
@@ -587,12 +591,7 @@ index 0000000..04fe4db
 +func (vt *Model) kittyDelete(params kittyParams) {
 +	switch params.delete {
 +	case 'a', 'A': // delete all
-+		for _, img := range vt.graphics {
-+			for _, vi := range img.vaxii {
-+				vi.vxImage.Destroy()
-+			}
-+		}
-+		vt.graphics = nil
++		vt.clearGraphicsLocked()
 +		vt.kitty.pending = make(map[uint32]*kittyChunk)
 +		vt.kitty.transmitted = make(map[uint32]image.Image)
 +
@@ -604,9 +603,7 @@ index 0000000..04fe4db
 +		filtered := vt.graphics[:0]
 +		for _, img := range vt.graphics {
 +			if img.kittyID == id {
-+				for _, vi := range img.vaxii {
-+					vi.vxImage.Destroy()
-+				}
++				img.destroy()
 +			} else {
 +				filtered = append(filtered, img)
 +			}
@@ -630,10 +627,10 @@ index 0000000..04fe4db
 +func (vt *Model) kittyRespondErr(params kittyParams, quiet int, msg string) {}
 diff --git a/widgets/term/kitty_test.go b/widgets/term/kitty_test.go
 new file mode 100644
-index 0000000..e098a0b
+index 0000000..ae0bfd7
 --- /dev/null
 +++ b/widgets/term/kitty_test.go
-@@ -0,0 +1,694 @@
+@@ -0,0 +1,692 @@
 +package term
 +
 +import (
@@ -1251,7 +1248,7 @@ index 0000000..e098a0b
 +	vt.graphics = append(vt.graphics, &Image{kittyID: 1})
 +	vt.kitty.transmitted[1] = image.NewRGBA(image.Rect(0, 0, 1, 1))
 +
-+	vt.clearGraphics()
++	vt.clearGraphicsLocked()
 +
 +	if len(vt.graphics) != 0 {
 +		t.Fatalf("clearGraphics kept %d visible graphics", len(vt.graphics))
@@ -1264,19 +1261,18 @@ index 0000000..e098a0b
 +func TestGraphicsScrollWithContent(t *testing.T) {
 +	vt := New()
 +	vt.resize(10, 5)
-+	img := &Image{cols: 4, rows: 3}
-+	img.origin.row = 1
++	img := &Image{cols: 4, rows: 3, sourceRow: 1, kitty: &kittyPlacement{}}
 +	img.origin.col = 2
 +	vt.graphics = append(vt.graphics, img)
 +
 +	vt.scrollUp(2)
-+	if img.origin.row != -1 {
-+		t.Fatalf("scrollUp image row = %d, want -1", img.origin.row)
++	if row := img.sourceRow - vt.topViewportSourceRow(); row != -1 {
++		t.Fatalf("scrollUp image row = %d, want -1", row)
 +	}
 +
 +	vt.scrollDown(1)
-+	if img.origin.row != 0 {
-+		t.Fatalf("scrollDown image row = %d, want 0", img.origin.row)
++	if row := img.sourceRow - vt.topViewportSourceRow(); row != 0 {
++		t.Fatalf("scrollDown image row = %d, want 0", row)
 +	}
 +}
 +
@@ -1285,13 +1281,12 @@ index 0000000..e098a0b
 +	vt.resize(10, 5)
 +	vt.margin.top = 2
 +	vt.margin.bottom = 4
-+	img := &Image{cols: 4, rows: 1}
-+	img.origin.row = 0
++	img := &Image{cols: 4, rows: 1, kitty: &kittyPlacement{}}
 +	vt.graphics = append(vt.graphics, img)
 +
 +	vt.scrollUp(1)
-+	if img.origin.row != 0 {
-+		t.Fatalf("image outside scroll region moved to %d", img.origin.row)
++	if img.sourceRow != 0 {
++		t.Fatalf("image outside scroll region moved to %d", img.sourceRow)
 +	}
 +}
 +
@@ -1329,131 +1324,91 @@ index 0000000..e098a0b
 +	}
 +}
 diff --git a/widgets/term/term.go b/widgets/term/term.go
-index 2de6435..417be92 100644
+index 5dd18b4..4dd1cb8 100644
 --- a/widgets/term/term.go
 +++ b/widgets/term/term.go
-@@ -65,6 +65,7 @@ type Model struct {
+@@ -98,6 +98,7 @@ type Model struct {
  	events       chan vaxis.Event
  	focused      int32
  	graphics     []*Image
 +	kitty        kittyState
  	timer        *time.Timer
- }
- 
-@@ -123,6 +124,7 @@ func New() *Model {
+ 	syncTimer    *time.Timer
+ 	replyQueue   chan termReply
+@@ -178,6 +179,7 @@ func New(opts ...Option) *Model {
  		// Buffering to 2 events. If there is ever a case where one
  		// sequence can trigger two events, this should be increased
- 		events: make(chan vaxis.Event, 2),
-+		kitty:  newKittyState(),
- 		timer:  time.NewTimer(0),
+ 		events:     make(chan vaxis.Event, 2),
++		kitty:      newKittyState(),
+ 		timer:      time.NewTimer(0),
+ 		mouseShape: vaxis.MouseShapeTextInput,
  	}
- 	m.setDefaultTabStops()
-@@ -300,7 +302,11 @@ func (vt *Model) update(seq ansi.Sequence) {
- 			vt.graphics = append(vt.graphics, img)
- 		}
- 	case ansi.APC:
--		vt.postEvent(EventAPC{Payload: seq.Data})
-+		if len(seq.Data) > 0 && seq.Data[0] == 'G' {
-+			vt.handleKittyGraphics(seq.Data)
-+		} else {
-+			vt.postEvent(EventAPC{Payload: seq.Data})
-+		}
+@@ -1406,6 +1408,8 @@ func (vt *Model) scrollUp(n int) {
+ 	)
+ 	if captured > 0 {
+ 		vt.shiftGraphicsSourceRows(historyLen + captured - vt.activeScreen.scrollbackLen())
++	} else {
++		vt.scrollKittyPlacements(-n)
  	}
- }
- 
-@@ -504,6 +510,19 @@ func (vt *Model) print(seq ansi.Print) {
- 	}
- }
- 
-+// clearGraphics destroys all vaxis images and resets the graphics list.
-+// Called when the screen is erased (e.g. ED 2) so that stale image
-+// placements are removed before the client re-transmits current images.
-+// Kitty transmitted images persist until an explicit kitty delete command.
-+func (vt *Model) clearGraphics() {
-+	for _, img := range vt.graphics {
-+		for _, vi := range img.vaxii {
-+			vi.vxImage.Destroy()
-+		}
-+	}
-+	vt.graphics = nil
-+}
-+
- // scrollUp shifts all text upward by n rows. Semantically, this is backwards -
- // usually scroll up would mean you shift rows down
- func (vt *Model) scrollUp(n int) {
-@@ -522,6 +541,7 @@ func (vt *Model) scrollUp(n int) {
- 		}
- 		copy(vt.activeScreen[row], vt.activeScreen[row+n])
- 	}
-+	vt.scrollGraphics(-n)
- }
+ 	if captured > 0 && vt.scrollOffset > 0 {
+ 		vt.scrollOffset += captured
+@@ -1418,6 +1422,7 @@ func (vt *Model) scrollUp(n int) {
  
  // scrollDown shifts all lines down by n rows.
-@@ -535,6 +555,28 @@ func (vt *Model) scrollDown(n int) {
- 		}
- 		copy(vt.activeScreen[r], vt.activeScreen[r-row(n)])
- 	}
-+	vt.scrollGraphics(n)
-+}
-+
-+func (vt *Model) scrollGraphics(delta int) {
-+	top := int(vt.margin.top)
-+	bottom := int(vt.margin.bottom)
-+	for _, img := range vt.graphics {
-+		if !img.intersectsRows(top, bottom) {
-+			continue
-+		}
-+		img.origin.row += delta
-+	}
-+}
-+
-+func (img *Image) intersectsRows(top, bottom int) bool {
-+	rows := img.rows
-+	if rows <= 0 {
-+		rows = 1
-+	}
-+	start := img.origin.row
-+	end := start + rows - 1
-+	return start <= bottom && end >= top
+ func (vt *Model) scrollDown(n int) {
++	vt.scrollKittyPlacements(n)
+ 	vt.activeScreen.scrollDown(
+ 		vt.margin.top,
+ 		vt.margin.bottom,
+@@ -1428,6 +1433,17 @@ func (vt *Model) scrollDown(n int) {
+ 	)
  }
  
- func (vt *Model) Close() {
-@@ -578,30 +620,58 @@ func (vt *Model) Draw(win vaxis.Window) {
- 	}
- 	vx := win.Vx
- 	vt.vx = vx
-+	parentCols, parentRows := win.Size()
- outer:
++// Scrolls without history capture move placements within the live region.
++func (vt *Model) scrollKittyPlacements(delta int) {
++	history := vt.activeScreen.scrollbackLen()
++	for _, img := range vt.graphics {
++		row := img.sourceRow - history
++		if img.kitty != nil && row <= int(vt.margin.bottom) && row+max(img.rows, 1) > int(vt.margin.top) {
++			img.sourceRow += delta
++		}
++	}
++}
++
+ func (vt *Model) shiftGraphicsSourceRows(dropped int) {
+ 	if dropped <= 0 || len(vt.graphics) == 0 {
+ 		return
+@@ -1582,7 +1598,11 @@ func (vt *Model) visibleGraphics() []positionedImage {
+ 	visible := make([]positionedImage, 0, len(vt.graphics))
  	for _, img := range vt.graphics {
--		for _, imgVx := range img.vaxii {
-+		cols, rows := img.cols, img.rows
-+		if cols <= 0 {
-+			cols = -1
-+		}
-+		if rows <= 0 {
-+			rows = -1
-+		}
-+		imgWin := win.New(img.origin.col, img.origin.row, cols, rows)
-+		resizeW, resizeH := imgWin.Size()
-+		renderImg, renderKey := img.resolveKittyImage(parentCols, parentRows)
+ 		viewportRow := img.sourceRow - topSourceRow
+-		if viewportRow < 0 || viewportRow+img.rows > vt.height() {
++		if img.kitty != nil {
++			if viewportRow >= vt.height() || viewportRow+max(img.rows, 1) <= 0 {
++				continue
++			}
++		} else if viewportRow < 0 || viewportRow+img.rows > vt.height() {
+ 			continue
+ 		}
+ 		if img.origin.col < 0 || img.origin.col+img.cols > vt.width() {
+@@ -1612,39 +1632,55 @@ func (vt *Model) drawGraphics(win vaxis.Window, vx *vaxis.Vaxis, graphics []posi
+ outer:
+ 	for _, graphic := range graphics {
+ 		img := graphic.img
+-		if vxImg := vt.cachedVaxisImage(img, vx); vxImg != nil {
+-			win := win.New(graphic.col, graphic.row, -1, -1)
+-			vxImg.Draw(win)
++		cols, rows := win.Size()
++		renderImg, key := img.resolveKittyImage(graphic.col, graphic.row, cols, rows)
 +		if renderImg == nil {
 +			continue
 +		}
-+		for i := 0; i < len(img.vaxii); i++ {
-+			imgVx := img.vaxii[i]
- 			if vx != imgVx.vx {
- 				continue
- 			}
-+			if imgVx.renderKey != renderKey {
-+				imgVx.vxImage.Destroy()
-+				img.vaxii = append(img.vaxii[:i], img.vaxii[i+1:]...)
-+				break
-+			}
- 			// We have already created an image for this
- 			// Vaxis. All we have to do is draw it
--			win := win.New(img.origin.col, img.origin.row, -1, -1)
--			imgVx.vxImage.Draw(win)
-+			imgVx.vxImage.Draw(imgWin)
++		imgWin := win.New(graphic.col, graphic.row, -1, -1)
++		if img.kitty != nil && img.cols > 0 && img.rows > 0 {
++			imgWin = win.New(graphic.col, graphic.row, img.cols, img.rows)
++		}
++		if vxImg := vt.cachedVaxisImage(img, vx, key); vxImg != nil {
++			vxImg.Draw(imgWin)
  			continue outer
  		}
  		// We haven't encountered this vaxis before
@@ -1466,23 +1421,54 @@ index 2de6435..417be92 100644
 -		// We "resize" the image to the full window size. This will
 -		// trigger the encoding
 -		vxImg.Resize(win.Size())
-+		// Resize to the requested placement size when provided; otherwise fit
-+		// within the visible child window from the image origin.
-+		if img.cols > 0 && img.rows > 0 {
-+			if exact, ok := vxImg.(interface{ ResizeExact(int, int) }); ok {
-+				exact.ResizeExact(img.cols, img.rows)
-+			} else {
-+				vxImg.Resize(resizeW, resizeH)
-+			}
+-		if cached, ok := vt.cacheVaxisImage(img, vx, vxImg); ok {
+-			win := win.New(graphic.col, graphic.row, -1, -1)
+-			cached.Draw(win)
++		if exact, ok := vxImg.(*vaxis.KittyImage); ok && img.kitty != nil && img.cols > 0 && img.rows > 0 {
++			exact.ResizeExact(img.cols, img.rows)
++		} else if img.kitty != nil {
++			vxImg.Resize(imgWin.Size())
 +		} else {
-+			vxImg.Resize(resizeW, resizeH)
++			vxImg.Resize(win.Size())
 +		}
- 		img.vaxii = append(img.vaxii, &vaxisImage{
--			vx:      vx,
--			vxImage: vxImg,
-+			vx:        vx,
-+			vxImage:   vxImg,
-+			renderKey: renderKey,
- 		})
++		if cached, ok := vt.cacheVaxisImage(img, vx, vxImg, key); ok {
++			cached.Draw(imgWin)
+ 		}
  	}
+ }
+ 
+-func (vt *Model) cachedVaxisImage(img *Image, vx *vaxis.Vaxis) vaxis.Image {
++func (vt *Model) cachedVaxisImage(img *Image, vx *vaxis.Vaxis, key string) vaxis.Image {
+ 	vt.mu.Lock()
+ 	defer vt.mu.Unlock()
+-	for _, imgVx := range img.vaxii {
++	for i, imgVx := range img.vaxii {
+ 		if vx == imgVx.vx {
++			if imgVx.renderKey != key {
++				imgVx.vxImage.Destroy()
++				img.vaxii = append(img.vaxii[:i], img.vaxii[i+1:]...)
++				return nil
++			}
+ 			return imgVx.vxImage
+ 		}
+ 	}
+ 	return nil
+ }
+ 
+-func (vt *Model) cacheVaxisImage(img *Image, vx *vaxis.Vaxis, vxImg vaxis.Image) (vaxis.Image, bool) {
++func (vt *Model) cacheVaxisImage(img *Image, vx *vaxis.Vaxis, vxImg vaxis.Image, key string) (vaxis.Image, bool) {
+ 	vt.mu.Lock()
+ 	defer vt.mu.Unlock()
+ 	for _, imgVx := range img.vaxii {
+@@ -1653,8 +1689,9 @@ func (vt *Model) cacheVaxisImage(img *Image, vx *vaxis.Vaxis, vxImg vaxis.Image)
+ 		}
+ 	}
+ 	img.vaxii = append(img.vaxii, &vaxisImage{
+-		vx:      vx,
+-		vxImage: vxImg,
++		renderKey: key,
++		vx:        vx,
++		vxImage:   vxImg,
+ 	})
+ 	return nil, false
  }

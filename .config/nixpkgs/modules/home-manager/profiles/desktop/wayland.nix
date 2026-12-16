@@ -38,7 +38,12 @@ in {
     };
   };
 
-  home.pointerCursor = pop // {gtk.enable = true;};
+  home.pointerCursor =
+    pop
+    // {
+      enable = true;
+      gtk.enable = true;
+    };
 
   systemd.user.services.swaybg = {
     # UWSM's compositor-specific target keeps the wallpaper scoped to Hyprland.

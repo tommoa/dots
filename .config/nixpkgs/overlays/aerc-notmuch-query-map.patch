@@ -1,16 +1,16 @@
 --- a/worker/notmuch/worker.go
 +++ b/worker/notmuch/worker.go
-@@ -287,7 +287,8 @@
- }
+@@ -320,7 +320,8 @@
+ 		}, nil)
+ 	}
  
- func (w *worker) handleListDirectories(msg *types.ListDirectories) error {
 -	if w.store != nil {
 +	// Use the query map for browsing; we still need the Maildir to save drafts.
 +	if w.store != nil && len(w.nameQueryMap) == 0 {
  		folders, err := w.store.FolderMap()
  		if err != nil {
  			w.w.Errorf("failed listing directories: %v", err)
-@@ -359,9 +360,9 @@
+@@ -366,9 +367,9 @@
  	}
  	w.w.Tracef("opening %s with query %s", msg.Directory, msg.Query)
  
@@ -23,6 +23,20 @@
  		folders, _ := w.store.FolderMap()
  		var dir maildir.Dir
  		dir, exists = folders[msg.Directory]
+@@ -380,11 +381,8 @@
+ 			}
+ 		}
+ 	}
+-	if q == "" {
+-		q, exists = w.nameQueryMap[msg.Directory]
+-		if !exists {
+-			q, exists = w.dynamicNameQueryMap[msg.Directory]
+-		}
++	if !exists {
++		q, exists = w.dynamicNameQueryMap[msg.Directory]
+ 	}
+ 	if !exists || msg.Force {
+ 		q = msg.Query
 --- a/worker/notmuch/eventhandlers.go
 +++ b/worker/notmuch/eventhandlers.go
 @@ -32,7 +32,7 @@
