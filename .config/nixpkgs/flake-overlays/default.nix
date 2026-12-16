@@ -7,6 +7,7 @@ inputs: _self: super: let
     # A desktop without a local service needs no bundled provider CLIs.
     providerPackages = [];
     t3code-unwrapped = llmAgents.t3code.unwrapped.overrideAttrs (old: {
+      patches = (old.patches or []) ++ [./t3code-opencode-service.patch];
       postPatch =
         old.postPatch
         + ''

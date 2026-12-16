@@ -46,6 +46,7 @@
     T3CODE_HOME = t3Home;
     T3CODE_TELEMETRY_ENABLED = "false";
     T3CODE_TRACE_MAX_FILES = "3";
+    XDG_STATE_HOME = config.xdg.stateHome;
   };
 
   reasoningEffortDescriptor = {
