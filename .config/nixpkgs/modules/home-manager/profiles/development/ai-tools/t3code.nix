@@ -115,7 +115,6 @@
       warningForeground = hex palette.yellow;
     };
   };
-  theme = pkgs.writeText "t3code-one-dark.json" (builtins.toJSON themeDefinition);
 in {
   imports = [../ai-tools.nix];
 
@@ -124,6 +123,8 @@ in {
       enable = true;
       # Both launchers use Home Manager's provider binaries and their wrappers.
       package = pkgs.t3code.override {providerPackages = [config.home.profileDirectory];};
+      # Home Manager installs a regular file because T3 rejects symlinked themes.
+      themes.one-dark = themeDefinition;
       userSettings = {
         inherit defaultModelSelection;
         defaultTheme = "one-dark";
@@ -165,14 +166,6 @@ in {
     # Close the desktop first so it cannot write cached settings over these changes.
     home.activation.t3codeMergeSettings = lib.hm.dag.entryBetween ["t3codeSettingsActivation" "t3codeClientSettingsActivation"] ["linkGeneration"] ''
       run ${lib.getExe pkgs.python3} ${settingsScript} "$HOME/.t3/userdata" ${modelSettings}
-    '';
-
-    # T3 rejects symlinked themes. Publish a regular file atomically instead.
-    home.activation.t3codeTheme = lib.hm.dag.entryAfter ["writeBoundary"] ''
-      theme_dir="$HOME/.t3/userdata/themes"
-      run mkdir -p "$theme_dir"
-      run install -m 644 ${theme} "$theme_dir/.one-dark.json.tmp"
-      run mv -f "$theme_dir/.one-dark.json.tmp" "$theme_dir/one-dark.json"
     '';
 
     # Run the server from the Nix store so it tracks the installed package.
