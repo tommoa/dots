@@ -33,17 +33,17 @@
   # Timezone and locale
   time.timeZone = lib.mkDefault "Australia/Sydney";
   i18n.defaultLocale = "en_AU.UTF-8";
-  i18n.extraLocaleSettings = {
-    LC_ADDRESS = "en_AU.UTF-8";
-    LC_IDENTIFICATION = "en_AU.UTF-8";
-    LC_MEASUREMENT = "en_AU.UTF-8";
-    LC_MONETARY = "en_AU.UTF-8";
-    LC_NAME = "en_AU.UTF-8";
-    LC_NUMERIC = "en_AU.UTF-8";
-    LC_PAPER = "en_AU.UTF-8";
-    LC_TELEPHONE = "en_AU.UTF-8";
-    LC_TIME = "en_AU.UTF-8";
-  };
+  i18n.extraLocaleSettings = lib.genAttrs [
+    "LC_ADDRESS"
+    "LC_IDENTIFICATION"
+    "LC_MEASUREMENT"
+    "LC_MONETARY"
+    "LC_NAME"
+    "LC_NUMERIC"
+    "LC_PAPER"
+    "LC_TELEPHONE"
+    "LC_TIME"
+  ] (_: config.i18n.defaultLocale);
 
   # Keyboard configuration
   services.xserver.xkb = {
@@ -57,9 +57,7 @@
   hardware.keyboard.qmk.enable = true;
 
   # We need to enable nix-ld in order to use `uv` for Python executables.
-  programs.nix-ld = {
-    enable = pkgs.stdenv.isLinux;
-  };
+  programs.nix-ld.enable = true;
 
   # uv-managed Python expects a conventional CA bundle path that NixOS does
   # not provide, so point OpenSSL-based Python clients at the Nix CA bundle.

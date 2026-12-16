@@ -11,7 +11,6 @@
   ];
 
   config = {
-    nixpkgs.hostPlatform = "x86_64-linux";
     networking.hostName = "james";
 
     # Zen improved gaming usermode switching in CS2 on this machine.

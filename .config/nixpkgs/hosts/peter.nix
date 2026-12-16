@@ -1,8 +1,6 @@
 {username, ...}: let
   palette = import ../themes/one-dark.nix;
 in {
-  nixpkgs.hostPlatform = "x86_64-linux";
-
   imports = [
     ../modules/nixos/hardware/peter.nix
     ../modules/nixos/profiles/base.nix
@@ -15,7 +13,6 @@ in {
   my.impermanence.cleanup.enable = true;
 
   networking.hostName = "peter";
-  time.timeZone = "Australia/Sydney";
 
   # Test the touchpad's alternate bus to see whether it removes input lag.
   boot.kernelParams = ["psmouse.synaptics_intertouch=1"];
