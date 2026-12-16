@@ -44,6 +44,4 @@ in {
     cyan
     brightWhite
   ];
-
-  security.pam.services.greetd.enableGnomeKeyring = true;
 }

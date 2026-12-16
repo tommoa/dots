@@ -63,10 +63,7 @@
   # not provide, so point OpenSSL-based Python clients at the Nix CA bundle.
   environment.sessionVariables.SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
 
-  # Make sure that we have a secrets service running.
   services.gnome.gnome-keyring.enable = true;
-  security.pam.services.login.enableGnomeKeyring = true;
-  security.pam.services.gdm-autologin.enableGnomeKeyring = true;
 
   age.secrets.login-hash.file = ../../../secrets/misc/login-hash.age;
   users = {
