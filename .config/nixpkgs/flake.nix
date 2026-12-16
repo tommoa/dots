@@ -94,9 +94,9 @@
     }: let
       home = config.users.users.${username}.home;
     in {
-      home-manager.extraSpecialArgs.timeZone = config.time.timeZone;
       home-manager.users.${username}.imports = map (profile: ./modules/home-manager/profiles/${profile}.nix) [
         "base"
+        "desktop/wayland"
         "desktop"
         "waybar"
         "walker"
