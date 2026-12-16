@@ -56,6 +56,11 @@ fn main() {
     }
 }
   ]],
+  typescript = [[
+interface Item<T> { readonly value: T }
+export const unwrap = <T>(a: Item<T>): T => a.value;
+const result = unwrap<number>({value: 1});
+]],
 }
 
 local parser_dir = vim.fn.stdpath("data") .. "/site/parser"
@@ -214,6 +219,9 @@ local function installed_parser_context()
   local blacklist_langs = native_blacklist(arborist_config)
   local candidate_set = set_from_list(lock_langs)
 
+  -- Keep exercising the former native-only parsers after removing the exceptions.
+  candidate_set.nix = true
+  candidate_set.typescript = true
   for _, lang in ipairs(runtime_langs) do candidate_set[lang] = true end
   for _, lang in ipairs(blacklist_langs) do candidate_set[lang] = true end
 
@@ -372,6 +380,9 @@ local function exercise_parser_once(item, iteration)
   phase(lang, path, prefix .. "language.add", function()
     local ok = vim.treesitter.language.add(lang, { path = path })
     assert(ok == true, "vim.treesitter.language.add returned " .. vim.inspect(ok))
+    if iteration == 1 and vim.endswith(path, ".wasm") then
+      assert(vim.treesitter.language.inspect(lang)._wasm, "loaded a native parser instead of WASM")
+    end
   end)
 
   local buf
@@ -510,6 +521,8 @@ end
 
 local function classify_child(code, signal, output)
   if signal ~= 0 then return "CRASH" end
+  -- Redraw errors can be reported after the final success marker with exit code 0.
+  if output:find("stack traceback:", 1, true) then return "FAIL" end
   if output:find("TS_SMOKE ok", 1, true) and code == 0 then return "OK" end
   if output:find("TS_SMOKE_ERROR", 1, true) then return "FAIL" end
   if output:find("TS_SMOKE", 1, true) then return "CRASH" end
@@ -675,6 +688,12 @@ local function run_sequence_smoke(opts)
   print(("TS_SMOKE iterations=%d"):format(iterations))
   local runtime_dir = parser_runtime_for(files)
   vim.opt.runtimepath:prepend(runtime_dir)
+  -- --clean skips the query handlers Arborist normally registers during setup.
+  local arborist = vim.fn.stdpath("data") .. "/lazy/arborist.nvim"
+  if file_exists(arborist .. "/lua/arborist/predicates.lua") then
+    vim.opt.runtimepath:append(arborist)
+    require("arborist.predicates").register()
+  end
   if has_wasm_parser(files) then
     run_treesitter_health(runtime_dir)
   end
