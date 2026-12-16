@@ -71,7 +71,6 @@
 
   programs.zsh = {
     enable = true;
-    enableCompletion = true;
     autocd = true;
     defaultKeymap = "viins";
 
@@ -91,14 +90,7 @@
       unset _comp_path _comp_check _current_hash
     '';
 
-    history = {
-      path = "${config.home.homeDirectory}/.zsh_history";
-      size = 10000;
-      save = 10000;
-      ignoreDups = true;
-      ignoreSpace = true;
-      extended = true;
-    };
+    history.extended = true;
 
     setOptions = [
       "HIST_NO_STORE"
@@ -194,10 +186,7 @@
     '';
   };
 
-  programs.nix-your-shell = {
-    enable = true;
-    enableZshIntegration = true;
-  };
+  programs.nix-your-shell.enable = true;
 
   home.stateVersion = "26.11";
   programs.home-manager.enable = true;

@@ -46,7 +46,6 @@ in {
   };
 
   programs.msmtp.enable = true;
-  programs.gpg.enable = true;
   services.imapnotify.enable = true;
 
   home.file.".config/notmuch/runtime-hooks".source = "${mailRuntime}/libexec/notmuch-hooks";

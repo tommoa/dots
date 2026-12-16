@@ -24,11 +24,8 @@
     };
   };
 
-  # Audio
-  services.pulseaudio.enable = false;
-  security.rtkit.enable = true;
+  # PipeWire compatibility for ALSA, 32-bit games and PulseAudio clients.
   services.pipewire = {
-    enable = true;
     alsa.enable = true;
     alsa.support32Bit = true;
     pulse.enable = true;
@@ -41,7 +38,6 @@
   programs.hyprland = {
     enable = true;
     withUWSM = true;
-    xwayland.enable = true;
   };
 
   # GUI for managing GNOME keyring secrets
@@ -54,10 +50,7 @@
     localNetworkGameTransfers.openFirewall = true;
   };
 
-  programs.gamescope = {
-    enable = true;
-    capSysNice = false;
-  };
+  programs.gamescope.enable = true;
 
   # Gracefully stop Steam before shutdown to prevent mount hangs.
   # Uses shutdown-only pattern: service starts (runs ExecStart) only during shutdown,

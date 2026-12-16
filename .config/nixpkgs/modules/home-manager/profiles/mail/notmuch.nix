@@ -80,7 +80,6 @@
       };
 
       search.exclude_tags = ["deleted" "spam"];
-      maildir.synchronize_flags = true;
     };
 in {
   # notmuch-addrlookup prefers NOTMUCH_CONFIG over --config, so set it for
