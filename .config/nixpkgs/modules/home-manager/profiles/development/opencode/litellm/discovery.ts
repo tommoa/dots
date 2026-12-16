@@ -1,25 +1,21 @@
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import type { LiteLLMModelEntry } from "../../ai-providers/routing";
 
-type Modality = string;
-
+// Home Manager supplies these settings from ai-tools/ai-proxy.nix. Only the
+// credential itself is resolved at runtime.
 export interface LiteLLMOptions {
-	baseUrl?: string;
-	modelsUrl?: string;
-	apiKeyEnv?: string;
-	keyFile?: string;
-	headers?: Record<string, string>;
-	providerName?: string;
-	routeOverrides?: {
-		responses?: string[];
-		chat?: string[];
+	baseUrl: string;
+	apiKeyEnv: string;
+	keyFile: string;
+	headers: Record<string, string>;
+	routeOverrides: {
+		responses: string[];
+		chat: string[];
 	};
-	defaults?: {
-		context?: number;
-		output?: number;
-		input?: Modality[];
+	defaults: {
+		context: number;
+		output: number;
+		input: string[];
 	};
 }
 
@@ -27,67 +23,42 @@ interface LiteLLMModelsPayload {
 	data?: LiteLLMModelEntry[];
 }
 
-const defaultBaseUrl = "https://ai-proxy.infra.corp.arista.io";
-const defaultApiKeyEnv = "LITELLM_API_KEY";
 const modelDiscoveryTimeoutMs = 30_000;
 
 export function warn(message: string) {
 	console.warn(`[opencode-litellm] ${message}`);
 }
 
-export function resolveOptions(options?: LiteLLMOptions) {
-	const apiKeyEnv = options?.apiKeyEnv?.trim() || defaultApiKeyEnv;
-	const apiKey =
-		process.env[apiKeyEnv]?.trim() ||
-		readKeyFile(expandHome(options?.keyFile ?? "~/.config/ai-keys/litellm"));
+export function resolveOptions({ keyFile, ...options }: LiteLLMOptions) {
 	return {
-		baseUrl: normalizeUrl(options?.baseUrl ?? defaultBaseUrl),
-		modelsUrl: options?.modelsUrl ? normalizeUrl(options.modelsUrl) : undefined,
-		apiKeyEnv,
-		apiKey,
-		headers: { ...options?.headers },
-		providerName: options?.providerName ?? "LiteLLM",
-		routeOverrides: {
-			responses: new Set(options?.routeOverrides?.responses ?? []),
-			chat: new Set(options?.routeOverrides?.chat ?? []),
-		},
-		defaults: {
-			context: options?.defaults?.context ?? 128_000,
-			output: options?.defaults?.output ?? 16_384,
-			input: options?.defaults?.input ?? ["text"],
-		},
+		...options,
+		apiKey: process.env[options.apiKeyEnv]?.trim() || readKeyFile(keyFile),
+		headers: { ...options.headers },
+		providerName: "LiteLLM",
 	};
 }
 
 export type ResolvedLiteLLMOptions = ReturnType<typeof resolveOptions>;
 
-export async function discoverLiteLLM(options: ResolvedLiteLLMOptions) {
-	const payload = await fetchModels(
-		modelUrls(options.baseUrl, options.modelsUrl),
-		buildHeaders(options),
-	);
-	return {
-		...payload,
-		baseUrl: endpointBaseUrl(options.baseUrl, payload.modelsUrl),
-	};
-}
-
 export type DiscoveredLiteLLM = Awaited<ReturnType<typeof discoverLiteLLM>>;
 
-function buildHeaders(options: ResolvedLiteLLMOptions) {
+export async function discoverLiteLLM(options: ResolvedLiteLLMOptions) {
+	const root = options.baseUrl;
+	const v1 = `${root}/v1`;
+	// Prefer rich model metadata. Only the unversioned /models fallback
+	// uses the root for inference.
+	const endpoints = [
+		{ url: `${root}/model/info`, baseUrl: v1 },
+		{ url: `${v1}/model/info`, baseUrl: v1 },
+		{ url: `${v1}/models`, baseUrl: v1 },
+		{ url: `${root}/models`, baseUrl: root },
+	];
 	const headers = { ...options.headers };
-	const apiKey = options.apiKey;
-	if (!apiKey) return headers;
-	if (!headers.Authorization) headers.Authorization = `Bearer ${apiKey}`;
-	return headers;
-}
+	if (options.apiKey && !headers.Authorization)
+		headers.Authorization = `Bearer ${options.apiKey}`;
 
-async function fetchModels(
-	urls: string[],
-	headers: Record<string, string>,
-): Promise<{ entries: LiteLLMModelEntry[]; modelsUrl: string }> {
 	let lastError: Error | undefined;
-	for (const url of urls) {
+	for (const { url, baseUrl } of endpoints) {
 		try {
 			const response = await fetch(url, {
 				headers,
@@ -104,7 +75,7 @@ async function fetchModels(
 				lastError = new Error(`GET ${url} returned no data array`);
 				continue;
 			}
-			return { entries: payload.data, modelsUrl: url };
+			return { entries: payload.data, modelsUrl: url, baseUrl };
 		} catch (error) {
 			if (isAbortOrTimeoutError(error)) {
 				lastError = new Error(
@@ -125,38 +96,9 @@ function isAbortOrTimeoutError(error: unknown) {
 	);
 }
 
-function modelUrls(baseUrl: string, modelsUrl?: string) {
-	if (modelsUrl) return [modelsUrl];
-	if (baseUrl.endsWith("/v1"))
-		return [`${baseUrl}/model/info`, `${baseUrl}/models`];
-	return [
-		`${baseUrl}/model/info`,
-		`${baseUrl}/v1/model/info`,
-		`${baseUrl}/v1/models`,
-		`${baseUrl}/models`,
-	];
-}
-
-function endpointBaseUrl(baseUrl: string, modelsUrl: string) {
-	const normalized = normalizeUrl(modelsUrl);
-	if (normalized.endsWith("/models"))
-		return normalized.slice(0, -"/models".length);
-	return baseUrl.endsWith("/v1") ? baseUrl : `${baseUrl}/v1`;
-}
-
-function normalizeUrl(url: string) {
-	return url.trim().replace(/\/+$/, "");
-}
-
-function expandHome(value: string) {
-	return value.startsWith("~/") ? join(homedir(), value.slice(2)) : value;
-}
-
 function readKeyFile(filepath: string) {
 	try {
-		return existsSync(filepath)
-			? readFileSync(filepath, "utf8").trim()
-			: undefined;
+		return readFileSync(filepath, "utf8").trim();
 	} catch {
 		return undefined;
 	}

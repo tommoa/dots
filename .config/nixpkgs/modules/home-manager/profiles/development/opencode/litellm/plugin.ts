@@ -9,7 +9,7 @@ import { toProvider, type Provider } from "./projection";
 export default {
 	id: "litellm",
 	async setup(ctx) {
-		const options = resolveOptions((ctx.options ?? {}) as LiteLLMOptions);
+		const options = resolveOptions(ctx.options as LiteLLMOptions);
 		let provider: Provider | undefined;
 		try {
 			const catalog = (await ctx.model.list()).data;
