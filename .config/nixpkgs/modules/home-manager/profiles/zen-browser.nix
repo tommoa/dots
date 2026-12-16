@@ -3,22 +3,9 @@
   lib,
   ...
 }: {
-  # Use the declared default even when a new Nix store path changes Zen's
-  # installation ID. Dock and Finder launches need the GUI login environment.
-  launchd.agents.zen-legacy-profiles = lib.mkIf pkgs.stdenv.isDarwin {
-    enable = true;
-    config = {
-      ProgramArguments = ["/bin/launchctl" "setenv" "MOZ_LEGACY_PROFILES" "1"];
-      RunAtLoad = true;
-    };
-  };
-
   programs.zen-browser = {
     enable = true;
     profiles.default = {
-      name = "default";
-      path = "default";
-      isDefault = true;
       # Zen and Multi-Account Containers Sync own containers and site assignments.
       # Keep spaces browser-owned too: their container IDs are profile-local.
       search = {

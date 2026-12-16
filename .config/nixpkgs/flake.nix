@@ -30,11 +30,8 @@
 
     zen-browser = {
       url = "github:0xc000022070/zen-browser-flake";
-      # Zen's Linux package uses ffmpeg_9, which release-26.05 lacks; keep only
-      # Zen on unstable rather than moving the host package set.
-      inputs.nixpkgs.follows = "nixpkgs-unstable";
-      # The signed Darwin package must bypass Home Manager's Firefox wrapper;
-      # release-26.05 lacks the package-override check that leaves it unchanged.
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
     };
 
     agenix = {
