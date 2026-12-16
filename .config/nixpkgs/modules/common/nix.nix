@@ -1,61 +1,43 @@
-# The common settings for the nix.
+# System-wide Nix policy and maintenance schedules for NixOS and nix-darwin.
 {
   lib,
-  config,
   pkgs,
   username,
   ...
 }: {
-  # Allow unfree packages (e.g. Discord, Obsidian, Spotify, Steam, etc...).
+  # Required by desktop applications including Discord, Obsidian and Steam.
   nixpkgs.config.allowUnfree = true;
-  # Settings for nix itself.
-  nix = {
-    package =
-      if pkgs.stdenv.isLinux
-      then pkgs.lix
-      else pkgs.nix;
-    settings.experimental-features = [
-      "nix-command"
-      "flakes"
-    ];
-    settings.trusted-users = [username];
-    gc =
-      {
-        automatic = true;
-        options = "--delete-older-than 7d";
+
+  nix = lib.mkMerge [
+    {
+      settings.experimental-features = ["nix-command" "flakes"];
+      settings.trusted-users = [username];
+
+      gc.automatic = true;
+      gc.options = "--delete-older-than 7d";
+      optimise.automatic = true;
+    }
+
+    # Weekly garbage collection and daily optimisation use systemd timers on
+    # Linux and launchd calendar intervals on macOS (Weekday 0 is Sunday).
+    (
+      if pkgs.stdenv.hostPlatform.isLinux
+      then {
+        package = pkgs.lix;
+        gc.dates = "weekly";
+        optimise.dates = ["04:00"];
       }
-      // (
-        if pkgs.stdenv.isLinux
-        then {
-          # dates only exists on Linux.
-          dates = "weekly";
-        }
-        else {
-          # We need to manually specify when this occurs on macOS.
-          # I want to run the GC every week.
-          interval = {
-            Weekday = 0;
-            Hour = 0;
-            Minute = 0;
-          };
-        }
-      );
-    optimise =
-      {
-        automatic = true;
+      else {
+        gc.interval = {
+          Weekday = 0;
+          Hour = 0;
+          Minute = 0;
+        };
+        optimise.interval = {
+          Hour = 0;
+          Minute = 0;
+        };
       }
-      // (
-        if pkgs.stdenv.isLinux
-        then {
-          dates = ["04:00"];
-        }
-        else {
-          # Optimise the store every day.
-          interval = {
-            Hour = 0;
-            Minute = 0;
-          };
-        }
-      );
-  };
+    )
+  ];
 }

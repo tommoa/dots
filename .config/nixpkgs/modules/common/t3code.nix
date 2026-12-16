@@ -9,11 +9,11 @@
     limits.telemetry = false;
   });
 in {
-  environment.etc = lib.mkIf pkgs.stdenv.isLinux {
+  environment.etc = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     "t3code/policy.json".source = policy;
   };
 
-  system.activationScripts = lib.mkIf pkgs.stdenv.isDarwin {
+  system.activationScripts = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     extraActivation.text = ''
       install -d -m 0755 "/Library/Application Support/T3Code"
       ln -sfn ${policy} "/Library/Application Support/T3Code/policy.json"

@@ -24,7 +24,7 @@
 in {
   # launchd opens log files before starting agenix; their parents must already
   # exist. Derive them from the agent so overrides keep the same startup order.
-  home.activation.agenixLogDirectories = lib.mkIf pkgs.stdenv.isDarwin (
+  home.activation.agenixLogDirectories = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
     lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] (
       lib.concatMapStringsSep "\n" (directory: ''
         run ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg directory}
@@ -38,7 +38,7 @@ in {
   home.activation.importMailEncryptionKey =
     lib.hm.dag.entryBetween [
       (
-        if pkgs.stdenv.isDarwin
+        if pkgs.stdenv.hostPlatform.isDarwin
         then "setupLaunchAgents"
         else "reloadSystemd"
       )

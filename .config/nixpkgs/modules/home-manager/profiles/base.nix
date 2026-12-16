@@ -50,7 +50,7 @@
     # Nix package manager - ensures standalone home-manager configs
     # don't depend on channel-installed nix
     (
-      if stdenv.isLinux
+      if stdenv.hostPlatform.isLinux
       then lix
       else nix
     )

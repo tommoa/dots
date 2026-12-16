@@ -6,7 +6,7 @@
     ]
     # gdb on Linux, lldb on macOS (where gdb is not well supported)
     ++ (
-      if pkgs.stdenv.isLinux
+      if pkgs.stdenv.hostPlatform.isLinux
       then [gdb]
       else [lldb]
     );

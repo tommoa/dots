@@ -21,8 +21,8 @@
   # PATH, so give them the commands they need.
   runtimePath = lib.makeBinPath (
     [coreutils flock gnugrep gnused notmuch mbsync gnupg]
-    ++ lib.optionals stdenv.isDarwin [getconf]
-    ++ lib.optionals stdenv.isLinux [util-linux libnotify]
+    ++ lib.optionals stdenv.hostPlatform.isDarwin [getconf]
+    ++ lib.optionals stdenv.hostPlatform.isLinux [util-linux libnotify]
   );
 in
   runCommand "mail-runtime" {nativeBuildInputs = [makeWrapper];} ''

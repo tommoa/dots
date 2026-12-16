@@ -36,7 +36,7 @@ in {
   config = {
     programs.mcp.enable = true;
     assertions = lib.optional (root != null) {
-      assertion = pkgs.stdenv.isLinux && lib.hasPrefix "/" root && !lib.hasPrefix "${home}/" root && root != home;
+      assertion = pkgs.stdenv.hostPlatform.isLinux && lib.hasPrefix "/" root && !lib.hasPrefix "${home}/" root && root != home;
       message = "my.aiTools.localStateRoot must be an absolute Linux path outside the shared home directory.";
     };
   };

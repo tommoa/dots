@@ -107,7 +107,7 @@ in {
         # The source-built Nix package does not provide the standalone package
         # layout required by Codex's managed background daemon.
         features.daemon_auto_start = false;
-        mcp_servers.cua_repl = lib.mkIf pkgs.stdenv.isDarwin {
+        mcp_servers.cua_repl = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
           # Reuse the installed desktop integration's environment and launch
           # settings without pinning its changing cache version or copying them.
           command = lib.getExe pkgs.python3;

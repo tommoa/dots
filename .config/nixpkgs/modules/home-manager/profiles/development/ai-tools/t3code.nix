@@ -25,7 +25,7 @@
   # Services don't inherit login shell startup, so expose the same tool
   # directories a login shell would for provider CLIs and their helpers.
   servicePath = lib.concatStringsSep ":" (
-    lib.optional pkgs.stdenv.isLinux "/run/wrappers/bin"
+    lib.optional pkgs.stdenv.hostPlatform.isLinux "/run/wrappers/bin"
     ++ [
       "${config.home.homeDirectory}/.local/bin"
       "${config.home.homeDirectory}/bin"
@@ -38,7 +38,7 @@
       "/usr/sbin"
       "/sbin"
     ]
-    ++ lib.optional pkgs.stdenv.isDarwin "/opt/homebrew/bin"
+    ++ lib.optional pkgs.stdenv.hostPlatform.isDarwin "/opt/homebrew/bin"
   );
   serviceExe = lib.getExe' config.programs.t3code.package "t3";
   serviceEnvironment = {
@@ -177,7 +177,7 @@ in {
     # Run the server from the Nix store so it tracks the installed package.
     # T3's own service runs a copy under ~/.t3/runtime that only `t3 update`
     # replaces, and it would compete for the T3 home and port.
-    launchd.agents.t3code-server = lib.mkIf pkgs.stdenv.isDarwin {
+    launchd.agents.t3code-server = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
       enable = true;
       config = {
         ProgramArguments = [serviceExe "serve"];
@@ -194,7 +194,7 @@ in {
       };
     };
 
-    systemd.user.services.t3code-server = lib.mkIf pkgs.stdenv.isLinux {
+    systemd.user.services.t3code-server = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
       Unit.Description = "T3 Code server";
       Service = {
         ExecStart = "${serviceExe} serve";
@@ -208,7 +208,7 @@ in {
       Install.WantedBy = ["default.target"];
     };
 
-    home.activation.t3codePrepareLogDirectory = lib.mkIf pkgs.stdenv.isDarwin (lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
+    home.activation.t3codePrepareLogDirectory = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
       run mkdir -p ${lib.escapeShellArg serviceLogDir}
     '');
   };

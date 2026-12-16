@@ -5,7 +5,7 @@
   ...
 }: let
   vaultPath =
-    if pkgs.stdenv.isDarwin
+    if pkgs.stdenv.hostPlatform.isDarwin
     then "${config.home.homeDirectory}/Documents/Personal"
     else "${config.home.homeDirectory}/docs/Personal";
   stateDir = "${config.home.homeDirectory}/.local/state/obsidian-headless-sync";
@@ -83,16 +83,16 @@ in {
       vaultSync
       vaultSyncStatus
     ]
-    ++ lib.optionals pkgs.stdenv.isDarwin [
+    ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
       pkgs.pngpaste
     ]
-    ++ lib.optionals pkgs.stdenv.isLinux [
+    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
       pkgs.wl-clipboard
     ];
 
   home.file.".local/state/obsidian-headless-sync/.keep".text = "";
 
-  launchd.agents.obsidian-headless-sync = lib.mkIf pkgs.stdenv.isDarwin {
+  launchd.agents.obsidian-headless-sync = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     enable = true;
     config = {
       ProgramArguments = ["${vaultSyncContinuous}"];
@@ -106,7 +106,7 @@ in {
     };
   };
 
-  systemd.user.services.obsidian-headless-sync = lib.mkIf pkgs.stdenv.isLinux {
+  systemd.user.services.obsidian-headless-sync = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     Unit = {
       Description = "Obsidian Headless Sync";
       After = ["network-online.target"];

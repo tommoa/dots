@@ -7,19 +7,19 @@
 in {
   imports = [./zen-browser.nix];
 
-  home.activation.setWallpaper = lib.mkIf pkgs.stdenv.isDarwin (
+  home.activation.setWallpaper = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
     lib.hm.dag.entryAfter ["linkGeneration"] ''
       /usr/bin/osascript -e 'tell application "Finder" to set desktop picture to POSIX file "${wallpaper}"'
     ''
   );
 
   home.packages = with pkgs;
-    lib.optional stdenv.isLinux bitwarden-desktop
+    lib.optional stdenv.hostPlatform.isLinux bitwarden-desktop
     ++ [obsidian discord];
 
   programs.ghostty = {
     enable = true;
-    package = lib.mkIf pkgs.stdenv.isDarwin pkgs.ghostty-bin;
+    package = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin pkgs.ghostty-bin;
     settings = {
       theme = "One Half Dark";
       font-size = 15;

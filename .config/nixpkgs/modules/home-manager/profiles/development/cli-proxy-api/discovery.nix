@@ -49,7 +49,7 @@ in {
     '
   '';
 
-  launchd.agents.cli-proxy-api-refresh = lib.mkIf pkgs.stdenv.isDarwin {
+  launchd.agents.cli-proxy-api-refresh = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     enable = true;
     config = {
       ProgramArguments = ["${refresh}/bin/cli-proxy-api-refresh"];

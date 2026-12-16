@@ -60,7 +60,7 @@ in {
 
   # launchd does not inherit shell startup configuration. The packaged commands
   # carry their dependencies; capture startup failures in private, readable logs.
-  launchd.agents = lib.mkIf pkgs.stdenv.isDarwin (lib.mapAttrs' (name: _:
+  launchd.agents = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (lib.mapAttrs' (name: _:
     lib.nameValuePair "imapnotify-${name}" {
       config = {
         StandardOutPath = "${logDir}/${name}.stdout.log";
@@ -69,7 +69,7 @@ in {
     })
   notifyAccounts);
 
-  systemd.user.services = lib.mkIf pkgs.stdenv.isLinux (lib.mapAttrs' (name: _:
+  systemd.user.services = lib.mkIf pkgs.stdenv.hostPlatform.isLinux (lib.mapAttrs' (name: _:
     lib.nameValuePair "imapnotify-${name}" {
       Unit = {
         After = ["agenix.service"];
@@ -78,7 +78,7 @@ in {
     })
   notifyAccounts);
 
-  home.activation.mailLogDirectory = lib.mkIf pkgs.stdenv.isDarwin (
+  home.activation.mailLogDirectory = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
     lib.hm.dag.entryBetween ["setupLaunchAgents"] ["linkGeneration" "importMailEncryptionKey"] ''
       run ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg logDir}
     ''

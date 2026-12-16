@@ -156,7 +156,7 @@ in {
         };
       };
 
-      launchd.agents.cli-proxy-api = lib.mkIf pkgs.stdenv.isDarwin {
+      launchd.agents.cli-proxy-api = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
         enable = true;
         config = {
           ProgramArguments = serviceArgs;
@@ -170,7 +170,7 @@ in {
         };
       };
 
-      systemd.user.services.cli-proxy-api = lib.mkIf pkgs.stdenv.isLinux {
+      systemd.user.services.cli-proxy-api = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
         Unit = {
           Description = "CLIProxyAPI local subscription proxy";
           After = ["network-online.target"];

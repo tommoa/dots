@@ -17,7 +17,7 @@
 - **Comments**: Use `#` for explanatory comments, avoid inline comments
 - **Naming**: Use kebab-case for files (`base.nix`), camelCase for attributes
 - **Package lists**: Use `with pkgs;` pattern, alphabetical ordering, group by category
-- **Conditionals**: Use `pkgs.stdenv.isLinux`/`pkgs.stdenv.isDarwin` for platform detection
+- **Conditionals**: Use `pkgs.stdenv.hostPlatform.isLinux`/`pkgs.stdenv.hostPlatform.isDarwin` for platform detection
 - **Helper functions**: Define in `let...in` blocks with descriptive names (see `mkNixosConfig` in flake.nix)
 - **Attributes**: Use explicit attribute sets, avoid unnecessary nesting
 
