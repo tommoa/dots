@@ -21,16 +21,24 @@ inputs: _self: super: let
     });
   };
 
+  # Build the WASM test fixture from the same grammar as Neovim's native Lua parser.
+  luaWasmParser = unstable.pkgsCross.wasm32-wasip1.neovim-unwrapped.treesitter-parsers.lua;
+
   neovim-unwrapped-wasm =
     (unstable.neovim-unwrapped.override {
       wasmSupport = true;
-    }).overrideAttrs (old: {
-      postPatch =
-        builtins.replaceStrings
-        ["find_package(Wasmtime 36.0.6 EXACT REQUIRED)"]
-        ["find_package(Wasmtime 36.0 EXACT REQUIRED)"]
-        old.postPatch;
-    });
+    }).overrideAttrs {
+      # Skip nixpkgs' stale WASM-only substitution; Neovim accepts the packaged Wasmtime.
+      inherit (unstable.neovim-unwrapped) postPatch;
+
+      # Nixpkgs installs only native parsers. Expose lua.wasm just for the test suite.
+      preCheck = ''
+        ln -s ${luaWasmParser}/parser.wasm "$out/lib/nvim/parser/lua.wasm"
+      '';
+      postCheck = ''
+        rm "$out/lib/nvim/parser/lua.wasm"
+      '';
+    };
 in {
   # Zen Browser currently requires ffmpeg_9, while the 26.05 release
   # nixpkgs followed by this flake still exposes ffmpeg_7. Reuse the
@@ -38,7 +46,6 @@ in {
   # the dependency without moving the whole system to unstable.
   ffmpeg_9 = unstable.ffmpeg_9;
 
-  neovim-unwrapped = neovim-unwrapped-wasm;
   neovim = unstable.wrapNeovim neovim-unwrapped-wasm {};
 
   inherit (llmAgents) codex opencode2;
