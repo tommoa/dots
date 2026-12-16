@@ -17,7 +17,10 @@ import unittest
 from unittest.mock import mock_open, patch
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'modules/nixos/scripts/impermanence-clean-old-roots.py'
+SCRIPT = Path(os.environ.get(
+    'IMPERMANENCE_CLEANUP',
+    Path(__file__).resolve().parents[1] / 'modules/nixos/scripts/impermanence-clean-old-roots.py',
+))
 spec = importlib.util.spec_from_file_location('cleanup', SCRIPT)
 cleanup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cleanup)

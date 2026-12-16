@@ -22,11 +22,20 @@
   cleanupLayout = pkgs.writeText "impermanence-layout.json" (builtins.toJSON {
     inherit mounts blankSubvolume oldRootsDirectory;
   });
+  # Test the script once for both hosts, before wrapping it with a device UUID
+  # and layout. util-linux supplies findmnt and the mount namespace tools.
+  cleanupScript =
+    pkgs.runCommand "impermanence-clean-old-roots.py" {
+      nativeBuildInputs = [pkgs.python3 pkgs.util-linux];
+    } ''
+      cp ${../scripts/impermanence-clean-old-roots.py} "$out"
+      IMPERMANENCE_CLEANUP="$out" python3 ${../../../tests/test_impermanence_cleanup.py} -v
+    '';
   cleanup = pkgs.writeShellApplication {
     name = "impermanence-clean-old-roots";
     runtimeInputs = [pkgs.btrfs-progs pkgs.util-linux pkgs.systemd];
     text = ''
-      exec ${pkgs.python3}/bin/python3 ${../scripts/impermanence-clean-old-roots.py} \
+      exec ${pkgs.python3}/bin/python3 ${cleanupScript} \
         --uuid ${lib.escapeShellArg (lib.removePrefix "/dev/disk/by-uuid/" btrfsDevice)} \
         --layout ${cleanupLayout} "$@"
     '';
