@@ -51,23 +51,25 @@
     ["@reasoning-effort@" "@routes@" "@delegation@"]
     [models.reasoningEffort routes delegation]
     (builtins.readFile ../ai-skills/model-selection/SKILL.md);
-  sharedSkillSources = {
-    api-design-evaluation = ../ai-skills/api-design-evaluation;
-    architectural-decision-record = ../ai-skills/architectural-decision-record;
-    arena = ../ai-skills/arena;
-    arena-loop = ../ai-skills/arena-loop;
-    change-amplification = ../ai-skills/change-amplification;
-    code-obviousness = ../ai-skills/code-obviousness;
-    commit = ../ai-skills/commit;
-    council = ../ai-skills/council;
-    data-oriented-review = ../ai-skills/data-oriented-review;
-    grilling = ../ai-skills/grilling;
-    obscurity-review = ../ai-skills/obscurity-review;
-    rethink = ../ai-skills/rethink;
-    simplification-loop = ../ai-skills/simplification-loop;
-    socratic-tutor = ../ai-skills/socratic-tutor;
-    ui-design-evaluation = ../ai-skills/ui-design-evaluation;
-  };
+
+  # Keep this list explicit so adding a skill directory doesn't publish it to every host.
+  sharedSkillSources = lib.genAttrs [
+    "api-design-evaluation"
+    "architectural-decision-record"
+    "arena"
+    "arena-loop"
+    "change-amplification"
+    "code-obviousness"
+    "commit"
+    "council"
+    "data-oriented-review"
+    "grilling"
+    "obscurity-review"
+    "rethink"
+    "simplification-loop"
+    "socratic-tutor"
+    "ui-design-evaluation"
+  ] (name: ../ai-skills + "/${name}");
   withModelSelection = modelSelection: sharedSkillSources // {model-selection = modelSelection;};
   # Provider guidance depends on both the harness and the integrations enabled
   # on this machine; the model and effort policy remains shared.
