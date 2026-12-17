@@ -24,6 +24,7 @@
       if pkgs.stdenv.hostPlatform.isLinux
       then {
         package = pkgs.lix;
+        settings.log-format = "bar";
         gc.dates = "weekly";
         optimise.dates = ["04:00"];
       }
