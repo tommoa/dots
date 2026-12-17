@@ -1,4 +1,5 @@
 {
+  hyprlandTarget,
   isLaptop,
   lib,
   pkgs,
@@ -50,28 +51,18 @@
   elephant = pkgs.elephant.override {
     enabledProviders = ["clipboard" "desktopapplications" "menus" "symbols"];
   };
+  # Only the devices menu depends on the host's hardware and power services.
   menus = pkgs.linkFarm "elephant-menus" (
-    map (name: {
-      inherit name;
-      path = ./walker/menus + "/${name}";
-    }) (builtins.attrNames (builtins.readDir ./walker/menus))
-    ++ [
-      {
-        name = "devices.toml";
-        path = (pkgs.formats.toml {}).generate "devices.toml" (import ./walker/devices.nix {
-          inherit isLaptop lib powerProfilesEnabled;
-        });
-      }
-    ]
+    lib.mapAttrs (name: _: ./walker/menus + "/${name}") (builtins.readDir ./walker/menus)
+    // {
+      "devices.toml" = (pkgs.formats.toml {}).generate "devices.toml" (import ./walker/devices.nix {
+        inherit isLaptop lib powerProfilesEnabled;
+      });
+    }
   );
   # Menus are static. Keeping their store path in ExecStart also makes menu
   # changes restart Elephant when Home Manager switches generations.
-  elephantConfig = pkgs.linkFarm "elephant-config" [
-    {
-      name = "menus";
-      path = menus;
-    }
-  ];
+  elephantConfig = pkgs.linkFarm "elephant-config" {inherit menus;};
 in {
   services.elephant = {
     enable = true;
@@ -95,28 +86,25 @@ in {
       (builtins.readFile ./walker/themes/one-dark/style.css);
   };
 
-  systemd.user.services.elephant = {
-    Unit.PartOf = ["graphical-session.target"];
-    Service = {
-      ExecStart = lib.mkForce "${lib.getExe elephant} --config ${elephantConfig}";
-      Environment = ["PATH=${lib.makeBinPath actionTools}"];
-    };
+  systemd.user.services.elephant.Service = {
+    ExecStart = lib.mkForce "${lib.getExe elephant} --config ${elephantConfig}";
+    Environment = ["PATH=${lib.makeBinPath actionTools}"];
   };
 
+  # Home Manager already stops Elephant with the session. Do the same for Walker.
   systemd.user.services.walker.Unit.PartOf = ["graphical-session.target"];
 
   # Track text clips during the graphical session; image clipboard data is not recorded.
   systemd.user.services.cliphist = {
     Unit = {
       Description = "Clipboard history watcher";
-      # UWSM imports WAYLAND_DISPLAY before reaching the Hyprland target.
-      After = ["wayland-session@hyprland.desktop.target"];
-      PartOf = ["wayland-session@hyprland.desktop.target"];
+      After = [hyprlandTarget];
+      PartOf = [hyprlandTarget];
     };
     Service = {
       ExecStart = "${pkgs.wl-clipboard}/bin/wl-paste --type text --watch ${pkgs.cliphist}/bin/cliphist store";
       Restart = "on-failure";
     };
-    Install.WantedBy = ["wayland-session@hyprland.desktop.target"];
+    Install.WantedBy = [hyprlandTarget];
   };
 }

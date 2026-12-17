@@ -1,5 +1,6 @@
 {
   config,
+  hyprlandTarget,
   lib,
   osConfig,
   pkgs,
@@ -10,7 +11,6 @@
     name = "Pop";
     package = pkgs.pop-icon-theme;
   };
-  hyprlandTarget = "wayland-session@hyprland.desktop.target";
   timezoneWlsunset = pkgs.callPackage ../../../../packages/wlsunset-timezone {
     inherit (osConfig.time) timeZone;
   };
@@ -46,7 +46,6 @@ in {
     };
 
   systemd.user.services.swaybg = {
-    # UWSM's compositor-specific target keeps the wallpaper scoped to Hyprland.
     Unit = {
       Description = "Wayland wallpaper background";
       PartOf = [hyprlandTarget];

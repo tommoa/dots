@@ -6,6 +6,9 @@
   ...
 }: {
   home-manager.users.${username}._module.args = {
+    # UWSM imports WAYLAND_DISPLAY before this target starts. Scope the
+    # wallpaper, idle timer, Waybar and clipboard watcher to this session.
+    hyprlandTarget = "wayland-session@hyprland.desktop.target";
     isLaptop = lib.mkDefault false;
     powerProfilesEnabled = config.services.tlp.pd.enable;
   };

@@ -1,4 +1,5 @@
 {
+  hyprlandTarget,
   isLaptop,
   lib,
   pkgs,
@@ -24,7 +25,7 @@ in {
       (builtins.readFile ./waybar/style.css);
     systemd = {
       enable = true;
-      targets = ["wayland-session@hyprland.desktop.target"];
+      targets = [hyprlandTarget];
     };
   };
 }
