@@ -8,13 +8,9 @@
 }: let
   statusPalette = import ../../../themes/one-dark.nix;
   palette = import ../../../themes/palenight.nix;
-  waybarWithIdleInhibitorSignal = pkgs.waybar.overrideAttrs (oldAttrs: {
-    patches = (oldAttrs.patches or []) ++ [./waybar/idle-inhibitor-signal.patch];
-  });
 in {
   programs.waybar = {
     enable = true;
-    package = waybarWithIdleInhibitorSignal;
     settings.mainBar = import ./waybar/settings.nix {
       inherit isLaptop lib pkgs powerProfilesEnabled;
     };
