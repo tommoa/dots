@@ -8,6 +8,14 @@
   localStateEnabled = localRoot != null;
   localHome = "${localRoot}/.codex";
   localSqliteHome = "${localHome}/sqlite";
+  codexVersion = lib.getVersion pkgs.codex;
+  # Attribute work requests to Codex while preserving T3's app-server identity.
+  t3CodexHeaderOverrides = ''
+    if [ "''${CODEX_INTERNAL_ORIGINATOR_OVERRIDE:-}" = "T3 Code" ]; then
+      set -- -c 'model_providers.ai_proxy.http_headers.User-Agent="codex-tui/${codexVersion}"' \
+        -c 'model_providers.ai_proxy.http_headers.originator="codex-tui"' "$@"
+    fi
+  '';
   localBootstrap = pkgs.writeShellApplication {
     name = "codex-local-bootstrap";
     runtimeInputs = [pkgs.coreutils pkgs.util-linux];
@@ -22,7 +30,7 @@
   localPackage = pkgs.symlinkJoin {
     name = "codex-with-local-state";
     inherit (pkgs.codex) meta;
-    version = lib.getVersion pkgs.codex;
+    version = codexVersion;
     paths = [pkgs.codex];
     nativeBuildInputs = [pkgs.makeWrapper];
     postBuild = ''
@@ -30,6 +38,7 @@
         --set CODEX_HOME ${lib.escapeShellArg localHome} \
         --set CODEX_SQLITE_HOME ${lib.escapeShellArg localSqliteHome} \
         --run ${localBootstrap}/bin/codex-local-bootstrap \
+        ${lib.optionalString (config.programs.codex.settings ? model_providers.ai_proxy) "--run ${lib.escapeShellArg t3CodexHeaderOverrides}"} \
         ${lib.optionalString (config.programs.codex.settings ? model_provider) "--add-flags ${lib.escapeShellArg "-c model_provider=${config.programs.codex.settings.model_provider}"}"}
     '';
   };
