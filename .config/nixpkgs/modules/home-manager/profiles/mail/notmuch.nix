@@ -44,6 +44,10 @@
     } "=";
   };
 
+  # aerc treats a profile matching a directory in the current working directory
+  # (for example, ~/work) as a deprecated database path.
+  profileName = accountName: "mail-${accountName}";
+  profileConfig = accountName: ".config/notmuch/${profileName accountName}/config";
   mkNotmuchConfig = accountName: settings: let
     account = config.accounts.email.accounts.${accountName};
   in
@@ -86,9 +90,10 @@ in {
   # each account even when aerc inherits a different database from the shell.
   accounts.email.accounts =
     lib.mapAttrs (accountName: _: {
+      aerc.extraAccounts.source = "notmuch://${profileName accountName}";
       aerc.extraAccounts.address-book-cmd = lib.concatStringsSep " " [
         (lib.getExe' pkgs.coreutils "env")
-        ''NOTMUCH_CONFIG="${config.home.homeDirectory}/.config/notmuch/${accountName}"''
+        ''NOTMUCH_CONFIG="${config.home.homeDirectory}/${profileConfig accountName}"''
         (lib.getExe pkgs.notmuch-addrlookup)
         "--format=aerc -- %s"
       ];
@@ -96,7 +101,7 @@ in {
     notmuchAccounts;
 
   home.file = lib.mapAttrs' (accountName: settings:
-    lib.nameValuePair ".config/notmuch/${accountName}" {
+    lib.nameValuePair (profileConfig accountName) {
       text = mkNotmuchConfig accountName settings;
     })
   notmuchAccounts;

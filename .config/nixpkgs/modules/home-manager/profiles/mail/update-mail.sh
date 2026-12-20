@@ -12,8 +12,8 @@
 # anything is running; holding the lock does.
 state_dir="${XDG_STATE_HOME:-${HOME}/.local/state}/mail-sync"
 
-# Managed Notmuch configs live in ~/.config. XDG_CONFIG_DIR can override it.
-config_dir="${XDG_CONFIG_DIR:-${HOME}/.config}/notmuch"
+# XDG_CONFIG_DIR is an optional updater-specific override.
+config_dir="${XDG_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}}/notmuch"
 
 case "$#:${1-}" in
     0:) ;;
@@ -58,33 +58,31 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-# If $account is set, then use ${config_dir}/${account}.
+# Each account is a Notmuch profile with its own config file.
 if [ -n "${account-}" ]; then
-    # An account is the name of a config file, not a path.
+    # An account is a profile name, not a path.
     case "$account" in
         */*|.|..) printf 'Invalid mail account: %s\n' "$account" >&2; exit 2 ;;
     esac
-    if [ ! -f "${config_dir}/${account}" ]; then
+    if [ ! -f "${config_dir}/mail-${account}/config" ]; then
         printf 'No Notmuch configuration for account: %s\n' "$account" >&2
         exit 1
     fi
-    set -- "${config_dir}/${account}"
+    set -- "${config_dir}/mail-${account}"
 else
-    # No account selected, so use each config. Keep filenames separate in
-    # case the config path contains spaces.
-    set -- "${config_dir}"/*
+    set -- "${config_dir}"/mail-*
 fi
 
 # Only the user running the updates needs access to these locks.
 umask 077
 mkdir -p "$state_dir" || exit 1
 result=0
-for name do
-    [ -f "$name" ] || continue
+for profile do
+    [ -f "$profile/config" ] || continue
     # Wait for this account's previous update. flock passes its lock to
     # Notmuch and its children, so they keep it even if this shell exits.
     # Leave the file in place: another updater may already be waiting on it.
-    flock -x "$state_dir/${name##*/}.lock" notmuch --config="$name" new
+    flock -x "$state_dir/${profile##*/mail-}.lock" notmuch --config="$profile/config" new
     code=$?
     # Try the other accounts after an ordinary failure, but stop if this
     # update was interrupted. A later notification can retry failed work;

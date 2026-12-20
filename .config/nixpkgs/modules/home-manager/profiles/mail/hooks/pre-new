@@ -3,7 +3,7 @@
 # in the correct maildir directories.
 
 # It requires some special setup to work correctly:
-#  - notmuch configurations are in .config/notmuch/{name}
+#  - notmuch configurations are in .config/notmuch/mail-{name}/config
 #  - database.path names the account's Maildir root
 #  - the mbsync channel that needs to be run is called {name}
 #  - if gmail is being used, `notmuch config set user.type gmail` has been run
@@ -17,8 +17,8 @@ if [ -z "${NOTMUCH_CONFIG}" ]; then
     exit 1
 fi
 
-conf_file="${NOTMUCH_CONFIG}"
-mbdir="${conf_file##*/}"
+profile="${NOTMUCH_CONFIG%/config}"
+mbdir="${profile##*/mail-}"
 dir=$(notmuch config get database.path) || exit "$?"
 
 # The folder that will be used for incoming mail. This needs to match the

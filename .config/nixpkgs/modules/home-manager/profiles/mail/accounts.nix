@@ -4,11 +4,7 @@
   mailRuntime,
   ...
 }: let
-  common = {
-    name,
-    config,
-    ...
-  }: {
+  common = {name, ...}: {
     realName = lib.mkDefault "Tom Almeida";
     # Sent is a query, not a physical copy-to destination.
     folders.sent = null;
@@ -31,9 +27,6 @@
       extraAccounts = {
         check-mail-cmd = "account=${name} exec ${mailRuntime}/bin/update-mail";
         check-mail-timeout = "30m";
-        source = "notmuch://${config.maildir.absPath}";
-        # Drafts need a writable Maildir even when reading through Notmuch.
-        maildir-store = config.maildir.absPath;
         query-map = lib.mkDefault "~/.config/aerc/notmuch-map";
         folders-sort = lib.mkDefault "INBOX";
         default = "INBOX";

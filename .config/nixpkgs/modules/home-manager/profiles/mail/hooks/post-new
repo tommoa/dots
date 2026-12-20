@@ -10,8 +10,8 @@ if [ -z "${NOTMUCH_CONFIG}" ]; then
     exit 1
 fi
 
-conf_file="${NOTMUCH_CONFIG}"
-mbdir="${conf_file##*/}"
+profile="${NOTMUCH_CONFIG%/config}"
+mbdir="${profile##*/mail-}"
 dir=$(notmuch config get database.path) || exit "$?"
 
 # The folder that will be used for incoming mail. This needs to match the
