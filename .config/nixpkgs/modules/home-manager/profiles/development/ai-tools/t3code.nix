@@ -125,6 +125,23 @@ in {
       package = pkgs.t3code.override {providerPackages = [config.home.profileDirectory];};
       # Home Manager installs a regular file because T3 rejects symlinked themes.
       themes.one-dark = themeDefinition;
+      # Use Ctrl+Shift for Colemak navigation to avoid macOS Option dead keys.
+      # T3 replaces each command's defaults, so keep its bracket shortcuts too.
+      keybindings = let
+        bind = command: key: {inherit command key;};
+        next = bind "thread.next";
+        previous = bind "thread.previous";
+      in [
+        (next "mod+shift+]")
+        (previous "mod+shift+[")
+        (next "ctrl+tab")
+        (previous "ctrl+shift+tab")
+        (next "alt+arrowdown")
+        # Option-Up edits the latest queued message in the composer.
+        ((previous "alt+arrowup") // {when = "!editableFocus";})
+        (next "ctrl+shift+n")
+        (previous "ctrl+shift+e")
+      ];
       userSettings = {
         inherit defaultModelSelection;
         defaultTheme = "one-dark";
