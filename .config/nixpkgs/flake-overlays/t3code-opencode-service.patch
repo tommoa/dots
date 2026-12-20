@@ -1,18 +1,25 @@
 --- a/packages/provider-opencode/src/server/v2/OpenCode2Server.ts
 +++ b/packages/provider-opencode/src/server/v2/OpenCode2Server.ts
-@@ -3,6 +3,5 @@
+@@ -2,9 +2,8 @@
+ // One OpenCode 2 process serves all directories; share it across instance threads.
  import type { OpenCodeClient } from "@opencode/client/effect";
 +import { Service } from "@opencode/client/service";
+ import { fromLenientJson } from "@t3tools/shared/schemaJson";
  import * as Context from "effect/Context";
 -import * as SecureRandom from "effect/crypto/SecureRandom";
  import * as Effect from "effect/Effect";
 -import * as Base64Url from "effect/encoding/Base64Url";
+ import * as Option from "effect/Option";
  import * as P from "effect/Predicate";
-@@ -14,3 +13,2 @@
+@@ -16,5 +15,4 @@
+
  import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 -import * as OpenCodeServerOwner from "../OpenCodeServerOwner.ts";
- import * as OpenCode2Client from "./OpenCode2Client.ts";
-@@ -43,20 +41,1 @@
+ import * as OpenCode2Client from "./OpenCode2ClientService.ts";
+
+@@ -46,28 +44,18 @@
+ >()("@t3tools/provider-opencode/server/v2/OpenCode2Server") {}
+
 -/**
 - * OpenCode 2 always requires one and prints a generated one to stdout
 - * otherwise, so T3 supplies its own and keeps it in memory.
@@ -23,93 +30,64 @@
 -  return Redacted.make(Base64Url.encode(bytes), { label: "OPENCODE_PASSWORD" });
 -});
 -
+ const decodeInlineConfig = Schema.decodeOption(fromLenientJson(Schema.Unknown));
+
 -/** OPENCODE_PASSWORD overrides OPENCODE_SERVER_PASSWORD; drop the inherited 1.x variable. */
 -const serverEnvironment = (
--  environment: NodeJS.ProcessEnv,
++// Only a newly launched service receives T3's compaction override.
++const serviceEnvironment = (
+   environment: NodeJS.ProcessEnv,
 -  password: Redacted.Redacted,
+   disableBackgroundCompaction: boolean,
 -): NodeJS.ProcessEnv => {
 -  const { OPENCODE_SERVER_PASSWORD: _inherited, ...rest } = environment;
--  return { ...rest, OPENCODE_PASSWORD: Redacted.value(password) };
--};
--
- export const httpFailureOf = (cause: unknown): HttpClientError.HttpClientError | undefined => {
-@@ -130,61 +109,46 @@
-   const opencode = yield* OpenCode2Client.OpenCode2Client;
--  const connectTo = Effect.fn("OpenCode2Server.connectTo")(function* (
--    url: string,
--    password: Redacted.Redacted,
--    external: boolean,
--  ) {
--    const api = yield* opencode.connect({ baseUrl: url, password });
--    const version = yield* verifyServer(api.client, input.environment);
--    return { ...api, url, version, external } satisfies OpenCode2Connection;
--  });
--  let latest: OpenCode2Connection | undefined;
-   const verified = yield* Effect.acquireRelease(
-     PubSub.unbounded<OpenCode2Connection>(),
-     PubSub.shutdown,
-   );
--  const connections = Stream.fromPubSub(verified);
--  const remember = (connection: OpenCode2Connection) =>
--    Effect.suspend(() => {
--      latest = connection;
--      return PubSub.publish(verified, connection);
--    }).pipe(Effect.as(connection.version));
--
-   const serverUrl = input.serverUrl.trim();
--  if (serverUrl.length > 0) {
--    const connect = connectTo(serverUrl, Redacted.make(input.serverPassword), true).pipe(
--      Effect.tap(remember),
--    );
--    return OpenCode2Server.of({
--      withConnection: Effect.fn("OpenCode2Server.withConnection")(function (use) {
--        return Effect.suspend(() => (latest === undefined ? connect : Effect.succeed(latest))).pipe(
--          Effect.flatMap(use),
--        );
--      }),
--      forget: Effect.sync(() => {
--        latest = undefined;
--      }),
--      closeIdle: Effect.void,
--      connections,
--    });
--  }
-+  const external = serverUrl.length > 0;
-+  const endpoint = external
-+    ? Effect.succeed({ url: serverUrl, password: input.serverPassword })
-+    : Effect.tryPromise({
-+        try: async () => {
-+          const { url, auth } = await Service.ensure({
-+            command: [input.binaryPath, "serve", "--service"],
-+          });
-+          return { url, password: auth?.password ?? "" };
-+        },
-+        catch: () => new OpenCodeRuntime.OpenCodeRuntimeError({
-+          operation: "service.ensure",
-+          detail: "Could not connect to the local OpenCode service.",
-+        }),
-+      });
--
-+
+-  const env: NodeJS.ProcessEnv = { ...rest, OPENCODE_PASSWORD: Redacted.value(password) };
++): Record<string, string> => {
++  const env: Record<string, string> = {};
+   // OpenCode 2.3.1+ precomputes by default. When enabled, leave its own config
+   // (including explicit opt-outs) alone. Never replace unrecognized inline config.
+   if (disableBackgroundCompaction) {
+-    const config = Option.getOrUndefined(decodeInlineConfig(env.OPENCODE_CONFIG_CONTENT ?? "{}"));
++    const config = Option.getOrUndefined(
++      decodeInlineConfig(environment.OPENCODE_CONFIG_CONTENT ?? "{}"),
++    );
+     if (
+       P.isReadonlyObject(config) &&
+@@ -194,24 +182,41 @@
+   }
+
 -  const password = yield* generatePassword;
 -  const owner = yield* OpenCodeServerOwner.make({
 -    binaryPath: input.binaryPath,
 -    directory: input.directory,
--    environment: serverEnvironment(input.environment, password),
+-    environment: Effect.map(input.disableBackgroundCompaction ?? Effect.succeed(false), (disable) =>
+-      serverEnvironment(input.environment, password, disable),
+-    ),
 -    verify: (url) => connectTo(url, password, false).pipe(Effect.flatMap(remember)),
 +  // The shared service can rotate its password even when it reuses the port.
-+  let latest: { connection: OpenCode2Connection; password: Redacted.Redacted } | undefined;
++  let lastPassword: Redacted.Redacted | undefined;
 +  const borrow = Effect.gen(function* () {
-+    const { url, password } = yield* endpoint;
-+    if (latest?.connection.url === url && Redacted.value(latest.password) === password) {
-+      return latest.connection;
++    const disable = yield* (input.disableBackgroundCompaction ?? Effect.succeed(false));
++    const { url, auth } = yield* Effect.tryPromise({
++      try: () =>
++        Service.ensure({
++          command: [input.binaryPath, "serve", "--service"],
++          env: serviceEnvironment(input.environment, disable),
++        }),
++      catch: () =>
++        new OpenCodeRuntime.OpenCodeRuntimeError({
++          operation: "service.ensure",
++          detail: "Could not connect to the local OpenCode service.",
++        }),
++    });
++    const password = auth?.password ?? "";
++    if (latest?.url === url && lastPassword && Redacted.value(lastPassword) === password) {
++      return latest;
 +    }
 +    const secret = Redacted.make(password);
-+    const api = yield* opencode.connect({ baseUrl: url, password: secret });
-+    const version = yield* verifyServer(api.client, input.environment);
-+    const connection = { ...api, url, version, external };
-+    latest = { connection, password: secret };
-+    yield* PubSub.publish(verified, connection);
++    const connection = yield* connectTo(url, secret, false);
++    lastPassword = secret;
++    yield* remember(connection);
 +    return connection;
    });
    return OpenCode2Server.of({
@@ -122,11 +100,15 @@
 +    withConnection: (use) => Effect.flatMap(borrow, use),
 +    forget: Effect.sync(() => {
 +      latest = undefined;
++      lastPassword = undefined;
      }),
 -    forget: Effect.void,
 -    closeIdle: owner.closeIdle,
--    connections,
+-    isRunning: owner.isRunning,
 +    closeIdle: Effect.void,
-+    connections: Stream.fromPubSub(verified),
++    isRunning: Effect.tryPromise(() => Service.discover()).pipe(
++      Effect.map((endpoint) => endpoint !== undefined),
++      Effect.orElseSucceed(() => false),
++    ),
+     connections,
    });
- });
