@@ -221,6 +221,13 @@ hl.window_rule({ name = "opacity-pip", match = { tag = "pip" }, opacity = "1 1" 
 hl.window_rule({ name = "move-pip", match = { tag = "pip" }, move = "100%-w-40 4%" })
 
 -- Floating windows.
+hl.window_rule({
+    name = "little-zen",
+    match = { class = "zen-beta", title = "(.* — )?Little Zen" },
+    float = true,
+    center = true,
+})
+
 hl.window_rule({ name = "float-floating-window", match = { tag = "floating-window" }, float = true })
 hl.window_rule({ name = "center-floating-window", match = { tag = "floating-window" }, center = true })
 hl.window_rule({ name = "size-floating-window", match = { tag = "floating-window" }, size = "1200 800" })
