@@ -25,8 +25,6 @@ in {
     wlsunset
   ];
 
-  programs.ghostty.settings.keybind = ["global:super+enter=new_window"];
-
   gtk = {
     enable = true;
     colorScheme = "dark";
