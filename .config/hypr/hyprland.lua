@@ -140,6 +140,41 @@ hl.bind(mod .. " + return", hl.dsp.exec_cmd("uwsm app -- ghostty"))
 hl.bind(mod .. " + SPACE", hl.dsp.exec_cmd("uwsm app -- walker"))
 hl.bind(mod .. " + P", hl.dsp.exec_cmd("uwsm app -- wofi --show=drun --allow-images --allow-markup --insensitive"))
 
+-- Send a complete Alt+L outside the bind callback. Forwarding the physical
+-- key release later can steal focus back from the compact URL bar.
+local function open_little_zen(window, delay)
+    local shortcut = hl.dsp.send_shortcut({ mods = "ALT", key = "l", window = window })
+    hl.timer(function() hl.dispatch(shortcut) end, { type = "oneshot", timeout = delay })
+end
+
+local function is_zen_browser(window)
+    return window.class == "zen-beta" and window.initial_title == "Zen Browser"
+end
+
+local pending_zen
+hl.bind(mod .. " + ALT + L", function()
+    for _, window in ipairs(hl.get_windows({ mapped = true })) do
+        if is_zen_browser(window) then
+            open_little_zen(window, 1)
+            return
+        end
+    end
+
+    if pending_zen and pending_zen:is_active() then return end
+
+    -- Zen maps its first window before its shortcuts are ready.
+    local listener
+    listener = hl.on("window.open", function(window)
+        if is_zen_browser(window) then
+            listener:remove()
+            open_little_zen(window, 500)
+        end
+    end)
+    pending_zen = listener
+    hl.timer(function() listener:remove() end, { type = "oneshot", timeout = 10000 })
+    hl.exec_cmd("uwsm app -- zen-beta --name zen-beta")
+end, { description = "Open Little Zen" })
+
 -- Move focus with Colemak vim keys.
 hl.bind(mod .. " + " .. left, hl.dsp.focus({ direction = "left" }))
 hl.bind(mod .. " + " .. down, hl.dsp.focus({ direction = "down" }))
@@ -224,6 +259,7 @@ hl.window_rule({ name = "move-pip", match = { tag = "pip" }, move = "100%-w-40 4
 hl.window_rule({
     name = "little-zen",
     match = { class = "zen-beta", title = "(.* — )?Little Zen" },
+    suppress_event = "maximize",
     float = true,
     center = true,
 })

@@ -6,6 +6,16 @@
   programs.zen-browser = {
     enable = true;
     profiles.default = {
+      # Hyprland handles Super+Alt+L on Linux and sends Zen its native Alt+L.
+      keyboardShortcuts = lib.optional pkgs.stdenv.hostPlatform.isDarwin {
+        id = "zen-new-little-window";
+        key = "L";
+        modifiers = {
+          accel = true;
+          alt = true;
+        };
+      };
+
       # Zen and Multi-Account Containers Sync own containers and site assignments.
       # Keep spaces browser-owned too: their container IDs are profile-local.
       search = {
@@ -25,6 +35,7 @@
         "sidebar.position_start" = false;
         "sidebar.visibility" = "hide-on-close";
         "widget.macos.sidebar-blend-mode.behind-window" = false;
+        "zen.keyboard.global-shortcuts.enabled" = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin true;
         "zen.tabs.vertical" = true;
         "zen.tabs.vertical.right-side" = true;
         "zen.theme.content-element-separation" = 2;
