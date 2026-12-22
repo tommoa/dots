@@ -14,6 +14,9 @@
 
     constructor(options) {
       super(options);
+      // Older folders have no per-request timestamps. Only reopen their
+      // dismissals for activity since the last successful folder refresh.
+      this.legacyFetch = this.state.lastErrorId ? 0 : this.state.lastFetched;
       // Zen persists the tab list but the preview details are kept in memory.
       this.state.lastFetched = 0;
     }
@@ -37,11 +40,37 @@
         const container = this.container;
         const username = Services.prefs.getStringPref("zen.reviewboard.username", "toma");
         if (container === null || !username.trim()) throw new ReviewBoardError("Missing workspace or username");
-        const items = await getReviews(this.state.type, username, url => this.request(url, container));
+        const request = url => this.request(url, container);
+        const items = await getReviews(this.state.type, username, request);
+        // Zen also records automatic TabClose events as dismissals. Recheck
+        // those every time, and manual dismissals only after new activity.
+        const reconsider = new Set(this.state.autoClosed);
+        const versions = {};
+        for (const { id, lastUpdated } of items) {
+          const seen = this.state.versions ? this.state.versions[id] : this.legacyFetch;
+          const updated = Date.parse(lastUpdated);
+          if (seen && updated > seen) reconsider.add(id);
+          // Retain the last known timestamp across incomplete metadata.
+          versions[id] = Number.isFinite(updated) ? updated : seen || null;
+        }
+        const dismissed = id => !reconsider.has(id) && this.manager.dismissedItems.has(this.id + ":" + id);
+        let updates;
+        if (this.state.type === "incoming") {
+          updates = await checkAssignments(items.filter(item => !dismissed(item.id)),
+            username, request, this.fetchedContainer === container ? this.updates : null);
+        }
         if (this.container !== container) throw new ReviewBoardError("Workspace changed");
         delete this.state.lastFailure;
         this.fetchedContainer = container;
-        return items;
+        this.updates = updates;
+
+        // Commit the new baseline only after validating the complete queue.
+        // Keeping unchanged dismissals in the result lets Zen remember them.
+        this.state.versions = versions;
+        for (const id of reconsider) this.manager.dismissedItems.delete(this.id + ":" + id);
+        this.state.autoClosed = items.filter(item => item.caughtUp && !dismissed(item.id))
+          .map(item => item.id);
+        return items.filter(item => !item.caughtUp || dismissed(item.id));
       } catch (error) {
         // Never store response text, review details or redirect URLs.
         this.state.lastFailure = error instanceof ReviewBoardError ? error.message :

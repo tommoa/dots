@@ -20,13 +20,26 @@ Services.obs.addObserver(async function ready(win) {
     const Provider = folders.registry.get("reviewboard");
     ensure(Provider && previews.registry.has("reviewboard"), "Missing provider");
     ensure(folders.registry.has("github") && previews.registry.has("github-pull"), "Missing GitHub");
+    const restored = Services.env.get("ZEN_PROBE_FOLDER");
+    const stamp = minute => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+    const activity = { type: "diff", timestamp: stamp(1), user: { username: "author" } };
+    let outgoingStamp = stamp(restored ? 3 : 1);
+    let activityRequests = 0;
+    let issues = 1;
+    let approvals = 2;
     if (!live) {
       Provider.prototype.request = async url => {
+        if (url.includes("/last-update/")) {
+          activityRequests++;
+          if (activity.type === "fail") throw new Error("Unavailable");
+          return { status: 200, finalUrl: url, text: JSON.stringify({ stat: "ok", last_update: activity }) };
+        }
         const outgoing = url.includes("from-user=");
         const id = outgoing ? 43 : 42;
         const review = {
-          id, public: true, summary: "Example review", status: "pending", issue_open_count: 1,
-          ship_it_count: 2, links: { submitter: { title: "Demo" } },
+          id, public: true, summary: "Example review", status: "pending", issue_open_count: issues,
+          last_updated: outgoing ? outgoingStamp : activity.timestamp,
+          ship_it_count: approvals, links: { submitter: { title: "Demo" } },
         };
         const draft = { id: 44, public: false, summary: "", status: "pending" };
         const secondPage = url.endsWith("&start=1");
@@ -38,7 +51,6 @@ Services.obs.addObserver(async function ready(win) {
       };
     }
     // Test the menu and actual scheduled fetches, including automatic restoration.
-    const restored = Services.env.get("ZEN_PROBE_FOLDER");
     const ids = [];
     let shownCount = 0;
     for (const queue of ["incoming", "outgoing"]) {
@@ -96,6 +108,65 @@ Services.obs.addObserver(async function ready(win) {
         delete folder.request;
         await folder.refresh();
         ensure(!folder.state.lastErrorId && !folder.state.lastFailure && tabs().includes(tab), "Refresh failed to recover");
+
+        const id = queue === "incoming" ? "42" : "43";
+        const key = folder.id + ":" + id;
+        const hasTab = () => tabs().some(t => t.getAttribute("zen-live-folder-item-id") === key);
+        const refresh = async (visible, reason) => {
+          await folder.refresh();
+          for (let i = 0; i < 50 && hasTab() !== visible; i++) await wait(50);
+          ensure(!folder.state.lastErrorId && hasTab() === visible, reason);
+          ensure(folder.state.autoClosed.includes(id) !== visible, "Incorrect automatic close state");
+          if (!visible) folders.dismissedItems.add(key); // Simulate a late TabClose from Zen.
+        };
+        const dismiss = async () => {
+          const manual = tabs().find(t => t.getAttribute("zen-live-folder-item-id") === key);
+          w.gBrowser.removeTab(manual, { animate: false });
+          for (let i = 0; i < 50 && !folders.dismissedItems.has(key); i++) await wait(50);
+          ensure(folders.dismissedItems.has(key), "Tab close was not registered");
+          await folder.refresh();
+          await wait(150);
+          ensure(!folder.state.lastErrorId && !hasTab() && folders.dismissedItems.has(key) &&
+            !folder.state.autoClosed.includes(id), "Unchanged manual dismissal lost");
+        };
+        if (queue === "incoming") {
+          await dismiss();
+          ensure(activityRequests === 1, "Repeated lookup for unchanged assignment");
+          Object.assign(activity, { type: "review", timestamp: stamp(2), user: { username: "other" } });
+          await refresh(true, "Another review did not undo a manual dismissal");
+          await dismiss();
+          Object.assign(activity, { type: "review", timestamp: stamp(3), user: { username: "toma" } });
+          await refresh(false, "My review did not close the tab");
+          Object.assign(activity, { type: "diff", timestamp: stamp(4), user: { username: "author" } });
+          await refresh(true, "New diff did not reopen the tab");
+          Object.assign(activity, { type: "reply", timestamp: stamp(5), user: { username: "toma" } });
+          await refresh(false, "My reply did not close the tab");
+          Object.assign(activity, { timestamp: stamp(6), user: { username: "author" } });
+          await refresh(true, "Author reply did not reopen the tab");
+          Object.assign(activity, { type: "fail", timestamp: stamp(7) });
+          await refresh(true, "Missing activity closed the tab");
+          Object.assign(activity, { type: "review", user: { username: "toma" } });
+          await refresh(false, "Activity failure was cached");
+          // Leave the only assignment hidden across restart.
+        } else {
+          issues = 0;
+          await refresh(false, "Approved review stayed open");
+          ensure(tabs().length === 1, "Draft closed with approved review");
+          approvals = 0;
+          await refresh(true, "Revoked approval did not reopen the tab");
+          approvals = 1;
+          await refresh(false, "One approval was insufficient");
+          issues = 1;
+          await refresh(true, "Open issue did not reopen the tab");
+
+          await dismiss();
+          outgoingStamp = stamp(restored ? 4 : 2);
+          await refresh(true, "New outgoing activity did not undo a manual dismissal");
+          // The second launch must notice activity since this dismissal
+          // even though the new timestamp predates the local fetch time.
+          await dismiss();
+        }
+        log("verified automatic and manual closure and reopening for " + queue);
       }
     }
     ensure(shownCount || live, "Missing preview");

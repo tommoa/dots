@@ -10,23 +10,29 @@ const reviewQueues = new Map([
 // Only these fixed messages may be persisted in the folder's diagnostic state.
 class ReviewBoardError extends Error {}
 
+async function reviewBoardPage(url, request) {
+  const { status, finalUrl, text } = await request(url);
+  if (status !== 200) throw new ReviewBoardError("HTTP " + status);
+  if (finalUrl !== url) throw new ReviewBoardError("Unexpected redirect");
+  const page = JSON.parse(text);
+  if (page.stat !== "ok") throw new ReviewBoardError("Invalid Review Board response");
+  return page;
+}
+
 async function getReviews(queue, username, request) {
   const { filter } = reviewQueues.get(queue);
   const list = reviewBoardOrigin + "/api/review-requests/?status=pending&" +
     filter + "=" + encodeURIComponent(username) +
-    "&max-results=200&only-fields=id,summary,issue_open_count,ship_it_count,status,public" +
+    "&max-results=200&only-fields=id,summary,issue_open_count,ship_it_count,status,public,last_updated" +
     "&only-links=submitter,next";
   const reviews = new Map();
   let total;
   do {
     // Only request our fixed host, even if the server supplies a next link.
     const url = list + "&start=" + reviews.size;
-    const { status, finalUrl, text } = await request(url);
-    if (status !== 200) throw new ReviewBoardError("HTTP " + status);
-    if (finalUrl !== url) throw new ReviewBoardError("Unexpected redirect");
-    const page = JSON.parse(text);
+    const page = await reviewBoardPage(url, request);
     total ??= page.total_results;
-    if (page.stat !== "ok" || !Number.isSafeInteger(total) || total < 0 ||
+    if (!Number.isSafeInteger(total) || total < 0 ||
         page.total_results !== total || !Array.isArray(page.review_requests)) {
       throw new ReviewBoardError("Invalid Review Board page");
     }
@@ -54,6 +60,9 @@ async function getReviews(queue, username, request) {
       const url = reviewBoardOrigin + "/r/" + id + "/";
       reviews.set(id, {
         id: String(id), title, subtitle: "#" + id + " · " + author, url,
+        lastUpdated: review.last_updated,
+        caughtUp: queue === "outgoing" && review.public === true &&
+          Number.isSafeInteger(approvals) && approvals > 0 && issues === 0,
         // Counts belong on the wrapping title line. Zen keeps the author on one line.
         // Selecting the existing tab preserves a diff or comment in progress.
         details: { number: id, title: counts.length ? title + " — " + counts.join(" · ") : title, author, state: "OPEN" },
@@ -65,4 +74,34 @@ async function getReviews(queue, username, request) {
     }
   } while (reviews.size < total);
   return Array.from(reviews.values());
+}
+
+// A review can still be the latest *review* after a newer diff or reply.
+// Match the last public activity to the version in the queue before hiding it.
+async function checkAssignments(items, username, request, cache) {
+  const next = new Map();
+  const pending = items.values();
+  async function worker() {
+    for (const item of pending) {
+      const { id, lastUpdated } = item;
+      if (typeof lastUpdated !== "string" || !lastUpdated) continue;
+      let update = cache?.get(id);
+      if (update?.timestamp !== lastUpdated) {
+        const url = reviewBoardOrigin + "/api/review-requests/" + id +
+          "/last-update/?only-fields=type,timestamp,user,username&only-links=";
+        try {
+          const { last_update } = await reviewBoardPage(url, request);
+          if (last_update?.timestamp !== lastUpdated || !last_update.user?.username) continue;
+          update = { timestamp: lastUpdated, type: last_update.type, username: last_update.user.username };
+        } catch {
+          // Missing activity must never close a tab. Retry on the next refresh.
+          continue;
+        }
+      }
+      next.set(id, update);
+      item.caughtUp = update.username === username && ["review", "reply"].includes(update.type);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
+  return next;
 }

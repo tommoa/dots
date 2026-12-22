@@ -24,10 +24,25 @@ In the Work space, right-click empty space in the tab sidebar, open **Live
 Folder**, then choose either or both entries.
 
 - **Review Board — Assigned to me** shows pending requests assigned directly
-  to the configured user. Group-only assignments are excluded.
+  to the configured user. Group-only assignments are excluded. The tab closes
+  when your published review or reply is the latest activity. A new diff,
+  an update to the request, or someone else's review or reply brings it back.
 - **Review Board — My reviews** shows pending requests that user submitted.
+  A published request with at least one Ship It and zero open issues closes
+  its tab. The tab returns if it loses its last Ship It or an issue opens.
   Unpublished requests appear as **Draft review #123**. The provider does
   not fetch draft text. Missing preview fields do not block the queue.
+
+These rules only affect Live Folder tabs. They never change anything on
+Review Board. In either folder, closing a tab by hand hides that version of
+the request. When Review Board reports a newer `last_updated` timestamp,
+the folder applies the rules above again. For example, another reviewer's
+reply brings an assignment back, while your own reply keeps it closed.
+
+Each folder saves the last activity timestamp per request across restarts.
+For older dismissals, the first refresh uses the folder's last successful
+fetch as the baseline when available. Unchanged dismissals stay hidden.
+If activity details are unavailable, a visible assignment stays open.
 
 Picking the same queue in a space again expands and refreshes the existing
 folder. The default interval is five minutes. Hover over a review for its
@@ -56,8 +71,9 @@ nix run .#zen-provider-probe -- --live
 Both launch headless Zen twice, exercise the native creation menu, check
 managed tabs and preview cards for nonempty queues, and verify that the
 same folder IDs return after restart. The fixture includes a second page
-with an unpublished request, and tests recovery from a login page and an
-incomplete response without closing managed tabs. A failed fetch records
+with an unpublished request. It checks automatic closing and reopening,
+manual dismissals, and recovery from a login page or an incomplete response
+without losing managed tabs. A failed fetch records
 a short reason in the folder's `state.lastFailure` until the next success.
 Only the probe includes the test driver that creates folders and quits.
 
