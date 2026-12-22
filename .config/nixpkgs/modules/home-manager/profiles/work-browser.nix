@@ -34,6 +34,30 @@ in {
       Run `bash packages/arista-browser-extension/update.sh` from the flake directory after configuring AMO credentials.
     '';
 
+  # The Zen module uses the upstream path to calculate the profile install ID.
+  # Only substitute the launcher in the linked applications and CLI environment.
+  programs.zen-browser.unwrappedPackage = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (let
+    inherit (pkgs.zen-reviewboard) zen;
+  in
+    zen
+    // {
+      launcher = pkgs.zen-reviewboard;
+      meta = zen.meta // {outputsToInstall = ["launcher"];};
+    });
+
+  home.activation.zenLauncher = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (let
+    launcher = pkgs.zen-reviewboard;
+    app = "${launcher}/Applications/${launcher.zen.applicationName}.app";
+  in
+    lib.hm.dag.entryAfter ["linkGeneration"] ''
+      run /usr/bin/osascript -l JavaScript ${../../../packages/zen-provider-probe/register.js} \
+        "${app}" "${launcher.bundleId}"
+      if [[ "$(run /usr/bin/osascript -l JavaScript ${../../../packages/zen-provider-probe/dock.js} \
+        "${app}" "${launcher.bundleId}")" == updated ]]; then
+        run /usr/bin/killall -u "$USER" Dock || true
+      fi
+    '');
+
   programs.zen-browser.policies.ExtensionSettings =
     {
       "{875ecb07-877d-4c3d-98d5-ffbad1df45f5}" = {

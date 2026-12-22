@@ -40,6 +40,10 @@ inputs: _self: super: let
 in {
   neovim = unstable.wrapNeovim neovim-unwrapped-wasm {};
 
+  zen-reviewboard = super.callPackage ../packages/zen-provider-probe {
+    zen = inputs.zen-browser.packages.${system}.beta;
+  };
+
   inherit (llmAgents) codex opencode2;
   inherit t3code;
 }

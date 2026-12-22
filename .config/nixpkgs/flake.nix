@@ -176,7 +176,10 @@
     packages.aarch64-darwin = let
       inherit (inputs.self.darwinConfigurations.apollo) pkgs;
     in
-      {inherit (pkgs) arista-browser-extension;}
+      {
+        inherit (pkgs) arista-browser-extension zen-reviewboard;
+        zen-provider-probe = pkgs.zen-reviewboard.override {probe = true;};
+      }
       // nixpkgs.lib.optionalAttrs (pkgs.arista-browser-extension-signed != null) {
         inherit (pkgs) arista-browser-extension-signed;
       };
