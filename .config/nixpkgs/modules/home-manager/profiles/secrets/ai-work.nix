@@ -5,6 +5,10 @@
   ...
 }: let
   proxy = import ../development/ai-tools/ai-proxy.nix config.home.homeDirectory;
+  cacheEnvironment = lib.optionalString (config.my.aiTools.localStateRoot != null) ''
+    export AIKEYS_CACHE_DIR=${lib.escapeShellArg "${config.my.aiTools.localStateRoot}/.cache/aikeys-tmux-status"}
+  '';
+
   aiKey = pkgs.writeShellApplication {
     name = "ai-key";
     runtimeInputs = with pkgs; [
@@ -12,22 +16,30 @@
       curl
       jq
     ];
-    text =
-      lib.optionalString (config.my.aiTools.localStateRoot != null) ''
-        export AIKEYS_CACHE_DIR=${lib.escapeShellArg "${config.my.aiTools.localStateRoot}/.cache/aikeys-tmux-status"}
-      ''
-      + builtins.readFile ./ai-key.sh;
+    text = cacheEnvironment + builtins.readFile ./ai-key.sh;
+  };
+
+  aiKeyBoostStatus = pkgs.writeShellApplication {
+    name = "ai-key-boost-tmux";
+    runtimeInputs = with pkgs; [
+      coreutils
+      curl
+      jq
+    ];
+    text = cacheEnvironment + builtins.readFile ./ai-key-boost-tmux.sh;
   };
 
   aiKeyTmuxSegment = pkgs.writeShellApplication {
     name = "ai-key-tmux";
     runtimeInputs = [
       aiKey
+      aiKeyBoostStatus
     ];
     text = ''
       ai_spend="$(ai-key 2>/dev/null || true)"
       if [ -n "$ai_spend" ]; then
-        printf '#[fg=yellow] %s #[fg=white,nobold,noitalics,nounderscore]|' "$ai_spend"
+        boost="$(ai-key-boost-tmux 2>/dev/null || true)"
+        printf '#[fg=yellow] %s%s #[fg=white,nobold,noitalics,nounderscore]|' "$ai_spend" "''${boost:+ $boost}"
       fi
     '';
   };
