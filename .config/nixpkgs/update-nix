@@ -8,6 +8,9 @@ set -e
 # Nix command flags for experimental features.
 NIX_FLAGS="--extra-experimental-features nix-command --extra-experimental-features flakes $NIX_FLAGS"
 
+# Reduce Boehm GC churn during Nix evaluation.
+export GC_INITIAL_HEAP_SIZE="${GC_INITIAL_HEAP_SIZE:-1G}"
+
 FLAKE_DIR="${HOME}/.config/nixpkgs"
 
 # Dash does not implement Bash's $'...' quoting.  printf also gives these
