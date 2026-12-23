@@ -2,8 +2,9 @@
   "addonId": "arista-browser-extension@toma.local",
   "displayName": "Arista Browser Extension (Toma)",
   "npmDepsHash": "sha256-Y3lCFoAPaWB8kptZpeT1s3R9Ssi8kVyR+pQvZUBzf7E=",
+  "patchRevision": 4,
   "rev": "d03b3bf0a3e76fcc99a5fc6d303715f2061d850d",
-  "signedXpiHash": "sha256-sUhx4dxjg5dMEJCmC+DJRq4Zg0DP8nZTpPj+trSPprs=",
+  "signedXpiHash": "sha256-Fd5do9X94GZNNWELt8ZXg/qGuEw5UCThRNWrBdTD0ss=",
   "sourceHash": "sha256-aBFahhvdZc8T3gjQq9mU9nAKldnMBlA7N+2QWOdmlVo=",
   "upstreamVersion": "0.0.77"
 }

@@ -1,0 +1,59 @@
+diff --git a/src/background/index.ts b/src/background/index.ts
+index 314a0ad..360b797 100644
+--- a/src/background/index.ts
++++ b/src/background/index.ts
+@@ -788,3 +788,54 @@ chrome.omnibox.onInputEntered.addListener((text, disposition) => {
+ });
+ 
+ export { };
++
++// Forward non-default Firefox container OIDC cookies to background *.infra.corp.arista.io fetches.
++if (chrome.cookies?.getAll && chrome.declarativeNetRequest?.updateSessionRules) {
++   const CONTAINER_COOKIE_RULE_ID = 810000;
++   const INFRA_DOMAIN = "infra.corp.arista.io";
++   let containerCookieSync: Promise<void> = Promise.resolve();
++   const syncContainerCookies = (preferredStoreId?: string) => {
++      containerCookieSync = containerCookieSync.then(async () => {
++         const ids = new Set<string>();
++         if (preferredStoreId && preferredStoreId !== "firefox-default") ids.add(preferredStoreId);
++         for (const s of await chrome.cookies.getAllCookieStores()) {
++            if (s.id !== "firefox-default") ids.add(s.id);
++         }
++         for (const storeId of ids) {
++            const cookies = (await chrome.cookies.getAll({ url: `https://${INFRA_DOMAIN}/`, storeId }))
++               .filter((c) => c.name && c.domain.endsWith(INFRA_DOMAIN));
++            if (!cookies.length) continue;
++            const value = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
++            await chrome.declarativeNetRequest.updateSessionRules({
++               removeRuleIds: [CONTAINER_COOKIE_RULE_ID],
++               addRules: [{
++                  id: CONTAINER_COOKIE_RULE_ID,
++                  priority: 1,
++                  action: {
++                     type: "modifyHeaders" as chrome.declarativeNetRequest.RuleActionType,
++                     requestHeaders: [{ header: "cookie", operation: "set" as chrome.declarativeNetRequest.HeaderOperation, value }],
++                     responseHeaders: [{ header: "set-cookie", operation: "remove" as chrome.declarativeNetRequest.HeaderOperation }],
++                  },
++                  condition: {
++                     requestDomains: [INFRA_DOMAIN],
++                     tabIds: [-1],
++                     resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType],
++                  },
++               }],
++            });
++            return;
++         }
++         await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [CONTAINER_COOKIE_RULE_ID] });
++      }).catch((err) => console.warn("[container-cookies] sync failed:", err));
++   };
++   syncContainerCookies();
++   chrome.cookies.onChanged.addListener(({ cookie }) => {
++      if (cookie.storeId !== "firefox-default" && cookie.domain.endsWith(INFRA_DOMAIN)) {
++         syncContainerCookies(cookie.storeId);
++      }
++   });
++   chrome.tabs.onCreated.addListener((tab) => {
++      const storeId = (tab as chrome.tabs.Tab & { cookieStoreId?: string }).cookieStoreId;
++      if (storeId && storeId !== "firefox-default") syncContainerCookies(storeId);
++   });
++}

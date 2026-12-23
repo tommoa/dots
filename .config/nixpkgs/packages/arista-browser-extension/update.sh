@@ -135,7 +135,9 @@ flake_dir=$(CDPATH='' cd -- "$package_dir/../.." && pwd)
 metadata_file="$package_dir/metadata.json"
 addon_id="$(jq -r .addonId "$metadata_file")"
 current_rev="$(jq -r '.rev // empty' "$metadata_file")"
+version_suffix="$(jq -r 'if (.patchRevision // 0) > 0 then ".\(.patchRevision)" else "" end' "$metadata_file")"
 current_version="$(jq -r '.upstreamVersion // empty' "$metadata_file")"
+current_version="${current_version:+$current_version$version_suffix}"
 current_signed_hash="$(jq -r '.signedXpiHash // empty' "$metadata_file")"
 artifact_dir="$HOME/.local/share/arista-browser-extension"
 current_artifact="$artifact_dir/arista-browser-extension-$current_version.xpi"
@@ -221,18 +223,20 @@ if [ -z "$upstream_version" ]; then
     exit 1
 fi
 
+target_version="$upstream_version$version_suffix"
+
 if [ -n "$current_signed_hash" ]; then
-    if [ "$current_version" = "$upstream_version" ]; then
+    if [ "$current_version" = "$target_version" ]; then
         printf 'Arista Browser Extension %s is already current; the selected revision has no version update.\n' "$current_version"
         printf '%s\n' 'Keeping the existing signed revision and metadata.'
         restore_current_artifact
         exit 0
     fi
 
-    newest_version="$(printf '%s\n%s\n' "$current_version" "$upstream_version" | sort -V | tail -n 1)"
-    if [ "$newest_version" != "$upstream_version" ]; then
-        printf 'Upstream version %s does not advance signed version %s.\n' \
-            "$upstream_version" "$current_version" >&2
+    newest_version="$(printf '%s\n%s\n' "$current_version" "$target_version" | sort -V | tail -n 1)"
+    if [ "$newest_version" != "$target_version" ]; then
+        printf 'Target version %s does not advance signed version %s.\n' \
+            "$target_version" "$current_version" >&2
         printf '%s\n' 'Select a revision with a newer manifest version before submitting to AMO.' >&2
         exit 1
     fi
@@ -262,9 +266,9 @@ unsigned_path="$(nix build --no-link --print-out-paths "path:$flake_dir#arista-b
 unpacked="$unsigned_path/unpacked"
 
 require_amo_credentials
-existing_xpi="$tmp_dir/arista-browser-extension-$upstream_version-existing.xpi"
-if fetch_signed_xpi "$upstream_version" "$existing_xpi"; then
-    printf 'AMO already has signed version %s; recovering it.\n' "$upstream_version"
+existing_xpi="$tmp_dir/arista-browser-extension-$target_version-existing.xpi"
+if fetch_signed_xpi "$target_version" "$existing_xpi"; then
+    printf 'AMO already has signed version %s; recovering it.\n' "$target_version"
     signed_source="$existing_xpi"
 else
     amo_status=$?
@@ -333,7 +337,7 @@ if ! diff -rq "$signed_payload" "$unpacked" >/dev/null; then
     exit 1
 fi
 
-retain_signed_artifact "$signed_source" "$upstream_version"
+retain_signed_artifact "$signed_source" "$target_version"
 jq \
     --arg signedXpiHash "$signed_xpi_hash" \
     '.signedXpiHash = $signedXpiHash' \
@@ -348,7 +352,7 @@ if ! nix build --no-link \
 fi
 
 restore_metadata=0
-printf 'Updated Arista Browser Extension to %s (%s).\n' "$upstream_version" "$rev"
+printf 'Updated Arista Browser Extension to %s (%s).\n' "$target_version" "$rev"
 printf 'Signed XPI: %s\n' "$artifact_path"
 printf 'Nix store: %s\n' "$store_path"
 printf '%s\n' 'Review the metadata diff, then rebuild the work configuration.'
