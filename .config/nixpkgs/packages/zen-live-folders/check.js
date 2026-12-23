@@ -198,12 +198,18 @@ Services.obs.addObserver(async function ready(win) {
       },
     };
 
+    // The first launch gives these folders an earlier default name (null)
+    // or one picked by hand. Only the defaults change after restart.
+    const renames = { "reviewboard:incoming": null, "bitbucket:incoming": null, "bitbucket:outgoing": "Picked by hand" };
+    const pendingRenames = [];
+
     // Test the menu and actual scheduled fetches, including automatic restoration.
     const ids = [];
     let shownCount = 0;
     for (const [name, scenario] of Object.entries(scenarios)) {
       const [type, queue] = name.split(":");
       const Provider = folders.registry.get(type);
+      const names = { reviewboard: reviewBoard, bitbucket }[type].queues.get(queue);
       const menu = w.document.getElementById("zen-" + type + "-" + queue);
       ensure(menu, "Missing " + name + " menu item");
       if (!restored) menu.doCommand();
@@ -218,6 +224,10 @@ Services.obs.addObserver(async function ready(win) {
       const group = folders.getFolderForLiveFolder(folder);
       const tabs = () => group.tabs.filter(t => t.hasAttribute("zen-live-folder-item-id"));
       ids.push(folder.id);
+      const expected = restored && renames[name] || names.name;
+      for (let i = 0; i < 50 && group.label !== expected; i++) await wait(100);
+      ensure(group.label === expected, "Folder " + name + " is named " + group.label);
+      if (!restored && name in renames) pendingRenames.push([group, renames[name] ?? names.formerly]);
       if (signedOut) {
         ensure(folder.state.lastFailure === "Not signed in" && !tabs().length, "Unexpected signed-out " + name);
         log(name + " reported Not signed in");
@@ -294,6 +304,11 @@ Services.obs.addObserver(async function ready(win) {
     }
     ensure(shownCount || live, "Missing preview");
     log("verified previews " + shownCount);
+    for (const [group, label] of pendingRenames) {
+      group.name = label;
+      group.dispatchEvent(new w.CustomEvent("ZenFolderRenamed", { bubbles: true }));
+    }
+    log(restored ? "verified folder renames" : "renamed " + pendingRenames.length + " folders");
     log((restored ? "restored " : "created ") + ids.join(","));
     folders.saveState(false);
     await wait(1000);

@@ -2,9 +2,16 @@
 // A partial result would cause Zen to close the missing reviews' tabs.
 const reviewBoardHost = "reviewboard.infra.corp.arista.io";
 const reviewBoardOrigin = "https://" + reviewBoardHost;
+// `formerly` is the folder name earlier versions gave new folders.
 const reviewQueues = new Map([
-  ["incoming", { label: "Review Board — Assigned to me", filter: "to-users-directly" }],
-  ["outgoing", { label: "Review Board — My reviews", filter: "from-user" }],
+  ["incoming", {
+    label: "Review Board — Assigned to me", name: "To review · Review Board",
+    formerly: "Review Board — Assigned to me", filter: "to-users-directly",
+  }],
+  ["outgoing", {
+    label: "Review Board — My reviews", name: "In review · Review Board",
+    formerly: "Review Board — My reviews", filter: "from-user",
+  }],
 ]);
 
 // Only these fixed messages may be persisted in the folder's diagnostic state.

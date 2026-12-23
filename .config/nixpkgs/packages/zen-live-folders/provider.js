@@ -111,12 +111,27 @@
 
   const providers = new Map(sources.map(source => [source, register(source)]));
 
+  // Folders keep their name once created. Rename those still carrying an
+  // earlier default, leaving any name the user chose alone.
+  async function renameDefaultFolders() {
+    await folders.stateRestored.promise;
+    for (const live of folders.liveFolders.values()) {
+      const source = sources.find(source => live instanceof providers.get(source));
+      const queue = source?.queues.get(live.state.type);
+      const folder = queue && folders.getFolderForLiveFolder(live);
+      if (!folder || folder.label !== queue.formerly) continue;
+      folder.name = queue.name;
+      folder.dispatchEvent(new folder.ownerGlobal.CustomEvent("ZenFolderRenamed", { bubbles: true }));
+    }
+  }
+
   // Zen's built-in creation command only knows about RSS and GitHub.
   Services.obs.addObserver(win => {
+    renameDefaultFolders();
     const menu = win.document.querySelector("#zen-panel-ui-live-folder-create > menupopup");
     if (!menu) return;
     for (const [source, Provider] of providers) {
-      for (const [queue, { label }] of source.queues) {
+      for (const [queue, { label, name }] of source.queues) {
         const id = "zen-" + source.type + "-" + queue;
         if (menu.querySelector("#" + id)) continue;
         const entry = win.document.createXULElement("menuitem");
@@ -135,7 +150,7 @@
             }
           }
           const folder = win.gZenFolders.createFolder([], {
-            label, workspaceId, isLiveFolder: true, collapsed: false,
+            label: name, workspaceId, isLiveFolder: true, collapsed: false,
           });
           await folders.adoptSyncedFolder(folder.id, {
             type: source.type, state: { type: queue, interval: 5 * 60 * 1000 },

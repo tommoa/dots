@@ -2,9 +2,16 @@
 // A partial result would cause Zen to close the missing pull requests' tabs.
 const bitbucketHost = "bitbucket.metamako.com";
 const bitbucketOrigin = "https://" + bitbucketHost;
+// `formerly` is the folder name earlier versions gave new folders.
 const pullRequestQueues = new Map([
-  ["incoming", { label: "Bitbucket — Reviewing", role: "REVIEWER" }],
-  ["outgoing", { label: "Bitbucket — My pull requests", role: "AUTHOR" }],
+  ["incoming", {
+    label: "Bitbucket — Assigned to me", name: "To review · Bitbucket",
+    formerly: "Bitbucket — Reviewing", role: "REVIEWER",
+  }],
+  ["outgoing", {
+    label: "Bitbucket — My pull requests", name: "In review · Bitbucket",
+    formerly: "Bitbucket — My pull requests", role: "AUTHOR",
+  }],
 ]);
 const pullRequestPath = /^\/(projects|users)\/([^/]+)\/repos\/([^/]+)\/pull-requests\/(\d+)(?:\/|$)/;
 

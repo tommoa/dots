@@ -33,6 +33,12 @@ Folder**, then choose any of the Review Board or Bitbucket entries.
   Unpublished requests appear as **Draft review #123**. The provider does
   not fetch draft text. Missing preview fields do not block the queue.
 
+New folders are named **To review** or **In review**, followed by the
+service, so a narrow sidebar truncates only the service name. On startup,
+folders still carrying a name from an earlier version, such as
+**Review Board — Assigned to me**, take the new name. A name you chose
+yourself is left alone.
+
 These rules only affect Live Folder tabs. They never change anything on
 Review Board. In either folder, closing a tab by hand hides that version of
 the request. When Review Board reports a newer `last_updated` timestamp,
@@ -63,7 +69,7 @@ settings before adding work data.
 The Bitbucket entries follow the same closing, dismissal and preview rules,
 with pull request reviews in place of Review Board's.
 
-- **Bitbucket — Reviewing** shows open pull requests where you are a
+- **Bitbucket — Assigned to me** shows open pull requests where you are a
   reviewer. The tab closes when your comment, reply or approval is the
   latest activity. New commits, an update to the pull request, or someone
   else's comment brings it back. Setting Needs Work without a comment
