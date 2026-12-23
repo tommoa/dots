@@ -50,9 +50,9 @@ in {
     app = "${launcher}/Applications/${launcher.zen.applicationName}.app";
   in
     lib.hm.dag.entryAfter ["linkGeneration"] ''
-      run /usr/bin/osascript -l JavaScript ${../../../packages/zen-provider-probe/register.js} \
+      run /usr/bin/osascript -l JavaScript ${launcher.registerScript} \
         "${app}" "${launcher.bundleId}"
-      if [[ "$(run /usr/bin/osascript -l JavaScript ${../../../packages/zen-provider-probe/dock.js} \
+      if [[ "$(run /usr/bin/osascript -l JavaScript ${launcher.dockScript} \
         "${app}" "${launcher.bundleId}")" == updated ]]; then
         run /usr/bin/killall -u "$USER" Dock || true
       fi

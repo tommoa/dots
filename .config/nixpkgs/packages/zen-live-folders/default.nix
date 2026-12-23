@@ -55,8 +55,15 @@ in
       '')
   else
     runCommand "zen-reviewboard" {
-      passthru = {inherit bundleId zen;};
-      meta.mainProgram = "zen-reviewboard";
+      passthru = {
+        inherit bundleId zen;
+        dockScript = ./dock.js;
+        registerScript = ./register.js;
+      };
+      meta = {
+        mainProgram = "zen-reviewboard";
+        platforms = lib.platforms.darwin;
+      };
     } ''
       contents="$out/Applications/${zen.applicationName}.app/Contents"
       mkdir -p "$out/bin" "$contents/MacOS" "$contents/Resources"
