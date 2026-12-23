@@ -56,7 +56,7 @@ in
     doCheck = true;
     checkPhase = ''
       runHook preCheck
-      npm test
+      npm run test:ci
       runHook postCheck
     '';
 
