@@ -65,7 +65,10 @@ def main():
         profile.mkdir()
         prefs = args.prefs.read_text()
         if args.live:
-            prefs += '\nuser_pref("network.proxy.no_proxies_on", "reviewboard.infra.corp.arista.io");\n'
+            prefs += (
+                '\nuser_pref("network.proxy.no_proxies_on", '
+                '"reviewboard.infra.corp.arista.io, bitbucket.metamako.com");\n'
+            )
         (profile / "user.js").write_text(prefs)
         folder = launch(args.app, args.resources, profile, args.live)
         launch(args.app, args.resources, profile, args.live, folder)

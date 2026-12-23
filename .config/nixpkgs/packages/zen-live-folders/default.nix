@@ -9,7 +9,7 @@
 }: let
   resources = callPackage ./with-providers.nix {
     inherit zen;
-    scripts = [./reviewboard.js ./provider.js] ++ lib.optional probe ./check.js;
+    scripts = [./reviewboard.js ./bitbucket.js ./provider.js] ++ lib.optional probe ./check.js;
   };
   verify = ''
     set -eu

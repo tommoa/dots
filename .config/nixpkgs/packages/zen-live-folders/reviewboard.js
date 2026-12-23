@@ -58,9 +58,11 @@ async function getReviews(queue, username, request) {
         counts.push(issues + " open issue" + (issues === 1 ? "" : "s"));
       }
       const url = reviewBoardOrigin + "/r/" + id + "/";
+      const updated = Date.parse(review.last_updated);
       reviews.set(id, {
         id: String(id), title, subtitle: "#" + id + " · " + author, url,
         lastUpdated: review.last_updated,
+        version: Number.isFinite(updated) ? updated : null,
         caughtUp: queue === "outgoing" && review.public === true &&
           Number.isSafeInteger(approvals) && approvals > 0 && issues === 0,
         // Counts belong on the wrapping title line. Zen keeps the author on one line.
@@ -105,3 +107,21 @@ async function checkAssignments(items, username, request, cache) {
   await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
   return next;
 }
+
+const reviewBoard = {
+  type: "reviewboard",
+  Error: ReviewBoardError,
+  queues: reviewQueues,
+  async username() {
+    const name = Services.prefs.getStringPref("zen.reviewboard.username", "toma").trim();
+    if (!name) throw new ReviewBoardError("Missing username");
+    return name;
+  },
+  getItems: getReviews,
+  checkActivity: checkAssignments,
+  // Folders from before per-request versions compare against their last
+  // successful fetch time, so only a strictly later timestamp is new.
+  newer: (version, seen) => version > seen,
+  matches: uri => uri.host === reviewBoardHost && /^\/r\/\d+\//.test(uri.filePath),
+  scope: uri => uri.filePath.split("/")[2],
+};
