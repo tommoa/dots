@@ -13,9 +13,6 @@ inputs: _self: super: let
     t3code-unwrapped = t3codeBaseUnwrapped;
   };
 
-  # Build the WASM test fixture from the same grammar as Neovim's native Lua parser.
-  luaWasmParser = unstable.pkgsCross.wasm32-wasip1.neovim-unwrapped.treesitter-parsers.lua;
-
   neovim-unwrapped-wasm =
     (unstable.neovim-unwrapped.override {
       wasmSupport = true;
@@ -23,13 +20,9 @@ inputs: _self: super: let
       # Skip nixpkgs' stale WASM-only substitution; Neovim accepts the packaged Wasmtime.
       inherit (unstable.neovim-unwrapped) postPatch;
 
-      # Nixpkgs installs only native parsers. Expose lua.wasm just for the test suite.
-      preCheck = ''
-        ln -s ${luaWasmParser}/parser.wasm "$out/lib/nvim/parser/lua.wasm"
-      '';
-      postCheck = ''
-        rm "$out/lib/nvim/parser/lua.wasm"
-      '';
+      # Skip upstream treesitter tests to avoid instantiating pkgsCross.wasm32-wasip1
+      # solely for the lua.wasm test fixture.
+      doCheck = false;
     };
 in {
   neovim = unstable.wrapNeovim neovim-unwrapped-wasm {};
