@@ -6,7 +6,7 @@ const reviewBoardOrigin = "https://" + reviewBoardHost;
 const reviewQueues = new Map([
   ["incoming", {
     label: "Review Board — Assigned to me", name: "To review · Review Board",
-    formerly: "Review Board — Assigned to me", filter: "to-users-directly",
+    formerly: "Review Board — Assigned to me", filter: "to-users-directly", closeOnResponse: true,
   }],
   ["outgoing", {
     label: "Review Board — My reviews", name: "In review · Review Board",
@@ -65,11 +65,9 @@ async function getReviews(queue, username, request) {
         counts.push(issues + " open issue" + (issues === 1 ? "" : "s"));
       }
       const url = reviewBoardOrigin + "/r/" + id + "/";
-      const updated = Date.parse(review.last_updated);
       reviews.set(id, {
         id: String(id), title, subtitle: "#" + id + " · " + author, url,
-        lastUpdated: review.last_updated,
-        version: Number.isFinite(updated) ? updated : null,
+        version: review.last_updated ?? null,
         caughtUp: queue === "outgoing" && review.public === true &&
           Number.isSafeInteger(approvals) && approvals > 0 && issues === 0,
         // Counts belong on the wrapping title line. Zen keeps the author on one line.
@@ -86,33 +84,15 @@ async function getReviews(queue, username, request) {
 }
 
 // A review can still be the latest *review* after a newer diff or reply.
-// Match the last public activity to the version in the queue before hiding it.
-async function checkAssignments(items, username, request, cache) {
-  const next = new Map();
-  const pending = items.values();
-  async function worker() {
-    for (const item of pending) {
-      const { id, lastUpdated } = item;
-      if (typeof lastUpdated !== "string" || !lastUpdated) continue;
-      let update = cache?.get(id);
-      if (update?.timestamp !== lastUpdated) {
-        const url = reviewBoardOrigin + "/api/review-requests/" + id +
-          "/last-update/?only-fields=type,timestamp,user,username&only-links=";
-        try {
-          const { last_update } = await reviewBoardPage(url, request);
-          if (last_update?.timestamp !== lastUpdated || !last_update.user?.username) continue;
-          update = { timestamp: lastUpdated, type: last_update.type, username: last_update.user.username };
-        } catch {
-          // Missing activity must never close a tab. Retry on the next refresh.
-          continue;
-        }
-      }
-      next.set(id, update);
-      item.caughtUp = update.username === username && ["review", "reply"].includes(update.type);
-    }
+// Only trust the last public activity if it matches the version in the queue.
+async function reviewRespondedBy({ id, version }, request) {
+  const url = reviewBoardOrigin + "/api/review-requests/" + id +
+    "/last-update/?only-fields=type,timestamp,user,username&only-links=";
+  const { last_update: update } = await reviewBoardPage(url, request);
+  if (!version || update?.timestamp !== version || !update.user?.username) {
+    throw new ReviewBoardError("Activity unavailable");
   }
-  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
-  return next;
+  return ["review", "reply"].includes(update.type) ? update.user.username : null;
 }
 
 const reviewBoard = {
@@ -125,10 +105,7 @@ const reviewBoard = {
     return name;
   },
   getItems: getReviews,
-  checkActivity: checkAssignments,
-  // Folders from before per-request versions compare against their last
-  // successful fetch time, so only a strictly later timestamp is new.
-  newer: (version, seen) => version > seen,
+  respondedBy: reviewRespondedBy,
   matches: uri => uri.host === reviewBoardHost && /^\/r\/\d+\//.test(uri.filePath),
   scope: uri => uri.filePath.split("/")[2],
 };

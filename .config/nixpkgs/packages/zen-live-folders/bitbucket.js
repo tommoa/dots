@@ -6,7 +6,7 @@ const bitbucketOrigin = "https://" + bitbucketHost;
 const pullRequestQueues = new Map([
   ["incoming", {
     label: "Bitbucket — Assigned to me", name: "To review · Bitbucket",
-    formerly: "Bitbucket — Reviewing", role: "REVIEWER",
+    formerly: "Bitbucket — Reviewing", role: "REVIEWER", closeOnResponse: true,
   }],
   ["outgoing", {
     label: "Bitbucket — My pull requests", name: "In review · Bitbucket",
@@ -60,10 +60,10 @@ async function getPullRequests(queue, username, request) {
       const project = repo?.project?.key;
       if (!Number.isSafeInteger(id) || id <= 0 || pull.state !== "OPEN" ||
           typeof repo?.slug !== "string" || !repo.slug || typeof project !== "string" || !project) {
-        throw new BitbucketError("Invalid or duplicate open pull request");
+        throw new BitbucketError("Invalid open pull request");
       }
+      // A pull request reopened during paging can appear twice. Keep one.
       const key = pullRequestKey(project, repo.slug, id);
-      if (pulls.has(key)) throw new BitbucketError("Invalid or duplicate open pull request");
 
       const reviewers = Array.isArray(pull.reviewers) ? pull.reviewers : [];
       const approvals = reviewers.filter(reviewer => reviewer?.status === "APPROVED").length;
@@ -102,38 +102,17 @@ async function getPullRequests(queue, username, request) {
   return Array.from(pulls.values());
 }
 
-// Hide a pull request while its latest activity is your own comment or
-// approval. Needs Work and finished batch reviews create no activity of
-// their own, only the comments they publish.
-async function checkReviews(items, username, request, cache) {
-  const next = new Map();
-  const pending = items.values();
-  const me = username.toLowerCase();
-  async function worker() {
-    for (const item of pending) {
-      const { id, version, activityUrl } = item;
-      let update = cache?.get(id);
-      if (update?.version !== version) {
-        try {
-          const page = await bitbucketPage(activityUrl, request);
-          const [latest, previous] = Array.isArray(page.values) ? page.values : [];
-          // The API does not document its order, so confirm it is newest first.
-          if (typeof latest?.action !== "string" || typeof latest.user?.name !== "string" ||
-              !Number.isFinite(latest.createdDate) ||
-              (previous && !(previous.createdDate <= latest.createdDate))) continue;
-          update = { version, action: latest.action, username: latest.user.name };
-        } catch {
-          // Missing activity must never close a tab. Retry on the next refresh.
-          continue;
-        }
-      }
-      next.set(id, update);
-      item.caughtUp = update.username.toLowerCase() === me &&
-        ["COMMENTED", "APPROVED"].includes(update.action);
-    }
+// Comments, replies and approvals are responses. Needs Work and finished
+// batch reviews create no activity of their own, only the comments they publish.
+async function pullRequestRespondedBy({ activityUrl }, request) {
+  const page = await bitbucketPage(activityUrl, request);
+  const [latest, previous] = Array.isArray(page.values) ? page.values : [];
+  // The API does not document its order, so confirm it is newest first.
+  if (typeof latest?.user?.name !== "string" || !Number.isFinite(latest.createdDate) ||
+      (previous && !(previous.createdDate <= latest.createdDate))) {
+    throw new BitbucketError("Activity unavailable");
   }
-  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
-  return next;
+  return ["COMMENTED", "APPROVED"].includes(latest.action) ? latest.user.name : null;
 }
 
 const bitbucket = {
@@ -142,8 +121,7 @@ const bitbucket = {
   queues: pullRequestQueues,
   username: bitbucketUser,
   getItems: getPullRequests,
-  checkActivity: checkReviews,
-  newer: (version, seen) => version !== seen,
+  respondedBy: pullRequestRespondedBy,
   matches: uri => uri.host === bitbucketHost && pullRequestPath.test(uri.filePath),
   scope(uri) {
     const [, kind, owner, repo, id] = pullRequestPath.exec(uri.filePath);

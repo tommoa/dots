@@ -142,8 +142,7 @@ Services.obs.addObserver(async function ready(win) {
           await dismiss();
           outgoingStamp = stamp(restored ? 4 : 2);
           await refresh(true, "New outgoing activity did not undo a manual dismissal");
-          // The second launch must notice activity since this dismissal
-          // even though the new timestamp predates the local fetch time.
+          // The second launch must notice activity since this dismissal.
           await dismiss();
         },
       },
