@@ -8,6 +8,10 @@
   hex = color: "#${color}";
   inherit (config.my.models) coordinator reasoningEffort work;
   corporate = config.my.aiTools.profile == "work";
+  baseT3CodePackage =
+    if corporate
+    then pkgs.t3code-arista
+    else pkgs.t3code;
   settingsScript =
     pkgs.runCommand "t3code-settings.py" {
       nativeBuildInputs = [pkgs.python3];
@@ -122,7 +126,7 @@ in {
     programs.t3code = {
       enable = true;
       # Both launchers use Home Manager's provider binaries and their wrappers.
-      package = pkgs.t3code.override {providerPackages = [config.home.profileDirectory];};
+      package = baseT3CodePackage.override {providerPackages = [config.home.profileDirectory];};
       # Home Manager installs a regular file because T3 rejects symlinked themes.
       themes.one-dark = themeDefinition;
       # Use Ctrl+Shift for Colemak navigation to avoid macOS Option dead keys.

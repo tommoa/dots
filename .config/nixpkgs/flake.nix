@@ -58,6 +58,11 @@
       inputs.llm-agents.overlays.shared-nixpkgs
     ];
 
+    workOverlays = [
+      (import ./overlays/work.nix)
+      (import ./flake-overlays/work.nix inputs)
+    ];
+
     agenix-module = {
       pkgs,
       lib,
@@ -165,6 +170,7 @@
         inputs.agenix.darwinModules.default
         home-manager.darwinModules.home-manager
         integratedHomeManager
+        {nixpkgs.overlays = nixpkgs.lib.mkAfter workOverlays;}
       ];
     };
 

@@ -3,20 +3,14 @@ inputs: _self: super: let
   unstable = inputs.nixpkgs-unstable.legacyPackages.${system};
   llmAgents = inputs.llm-agents.packages.${system};
 
+  t3codeBaseUnwrapped = llmAgents.t3code.unwrapped.overrideAttrs (old: {
+    patches = (old.patches or []) ++ [./t3code-opencode-service.patch];
+  });
+
   t3code = llmAgents.t3code.override {
     # A desktop without a local service needs no bundled provider CLIs.
     providerPackages = [];
-    t3code-unwrapped = llmAgents.t3code.unwrapped.overrideAttrs (old: {
-      patches = (old.patches or []) ++ [./t3code-opencode-service.patch];
-      postPatch =
-        old.postPatch
-        + ''
-          substituteInPlace packages/client-runtime/src/highlightingExtensions.ts \
-            --replace-fail 'setCustomExtension("xslt", "xml");' 'setCustomExtension("xslt", "xml");
-          setCustomExtension("tin", "cpp");
-          setCustomExtension("itin", "cpp");'
-        '';
-    });
+    t3code-unwrapped = t3codeBaseUnwrapped;
   };
 
   # Build the WASM test fixture from the same grammar as Neovim's native Lua parser.
